@@ -1,8 +1,13 @@
 # bippass
 
-bippass est un gestionnaire de mots de passe local et hors ligne, doté d'une interface de bureau PyQt5 et d'une interface en ligne de commande, et construit sur [Artezaru/pyaescbc](https://github.com/Artezaru/pyaescbc) (chiffrement AES-CBC avec contrôle d'intégrité HMAC).
+bippass est un gestionnaire de mots de passe local et hors ligne, construit sur [Artezaru/pyaescbc](https://github.com/Artezaru/pyaescbc) (chiffrement AES-CBC avec contrôle d'intégrité HMAC).
 
 Tout est stocké dans un fichier chiffré par profil, sur votre propre machine : rien n'est envoyé à un serveur, et aucune connexion internet n'est nécessaire.
+
+bippass propose deux interfaces, qui ouvrent les mêmes profils :
+
+- une **interface de bureau (GUI)**, construite avec PyQt5 : voir [Interface de bureau](#interface-de-bureau-gui) ;
+- une **interface en ligne de commande (CLI)**, un shell interactif qui n'a besoin que de Python : voir [Ligne de commande](#ligne-de-commande-cli).
 
 ![Interface de bippass](https://raw.githubusercontent.com/Artezaru/bippass/master/bippass/resources/ui.png)
 
@@ -38,7 +43,7 @@ Rien n'est écrit sur le disque tant que vous n'enregistrez pas (le bouton Enreg
 
 ## Installation
 
-### Exécutables prêts à l'emploi (recommandé)
+### Exécutables prêts à l'emploi (recommandé pour la GUI)
 
 Téléchargez la dernière version pour votre système sur la [page des versions](https://github.com/Artezaru/bippass/releases) :
 
@@ -49,40 +54,50 @@ Téléchargez la dernière version pour votre système sur la [page des versions
   ```
   bippass apparaît alors dans le menu des applications, et peut aussi être lancé depuis un terminal avec `bippass`.
 
-### Depuis les sources (développeurs)
+Ces exécutables contiennent l'interface de bureau.
 
-Nécessite Python 3.10 ou plus récent.
+### Avec pip
+
+Nécessite Python 3.11 ou plus récent.
 
 ```bash
 git clone https://github.com/Artezaru/bippass.git
 cd bippass
-pip install .
+pip install ".[all]"
 ```
 
-Lancez l'interface de bureau avec :
+Seul [pyaescbc](https://github.com/Artezaru/pyaescbc) est obligatoire : les autres dépendances sont facultatives, et se choisissent avec ces extras :
+
+| Extra | Installe | Apporte |
+| --- | --- | --- |
+| `gui` | PyQt5 | l'interface de bureau (`bippass-gui`) |
+| `color` | [rich](https://github.com/Textualize/rich) | les couleurs et les tableaux en ligne de commande |
+| `clipboard` | [pyperclip](https://github.com/asweigart/pyperclip) | la copie depuis la ligne de commande sur toutes les plateformes (sinon `clip`, `pbcopy`, `wl-copy`, `xclip` ou `xsel` est utilisé) |
+| `completion` | [pyreadline3](https://github.com/pyreadline3/pyreadline3), sous Windows uniquement | l'autocomplétion avec Tab en ligne de commande sous Windows (intégrée sous Linux et macOS) |
+| `all` | tout ce qui précède | tout |
+
+Par exemple, `pip install .` installe la ligne de commande seule, et `pip install ".[gui,color]"` y ajoute l'interface de bureau et les couleurs. Gardez les guillemets : certains shells (zsh) interprètent les crochets.
+
+## Interface de bureau (GUI)
+
+Lancez-la depuis le menu des applications (exécutables prêts à l'emploi), ou avec :
 
 ```bash
 bippass-gui
 ```
 
-et l'interface en ligne de commande avec `bippass` (ou `python -m bippass`, qui n'a pas besoin de PyQt5). Avec [rich](https://github.com/Textualize/rich) installé, la ligne de commande est en couleur ; avec [pyperclip](https://github.com/asweigart/pyperclip), la copie fonctionne sur toutes les plateformes.
+Sans PyQt5, `bippass-gui` explique comment l'installer (`pip install "bippass[gui]"`) au lieu de démarrer.
 
-## Premiers pas
+### Premiers pas
 
 1. Au premier lancement, choisissez **Créer un nouveau profil**. Indiquez un nom d'utilisateur et un libellé (tous deux facultatifs), choisissez le mot de passe primaire, cliquez sur **Suivant**, puis choisissez le mot de passe secondaire. Le profil est enregistré dans `~/.bippass/profiles/` et ouvert.
 2. Créez un coffre avec **+ Nouveau coffre**, puis ajoutez-y des éléments avec **+ Nouvel élément**.
 
 Les fois suivantes, choisissez votre profil dans la liste (ou parcourez vos dossiers pour un fichier de profil rangé ailleurs) et saisissez le mot de passe primaire : le secondaire est demandé quand un secret est nécessaire.
 
-En ligne de commande, `create` crée un profil, `load`, `unlock` et `decrypt` en ouvrent un, et `help` liste toutes les commandes.
+Le guide d'utilisation complet est intégré : ouvrez **⚙ Paramètres → Aide** dans la barre d'outils.
 
-Les profils de la version précédente (`*.encrypted`) ne sont plus listés : convertissez-les d'abord, avec **⚙ Paramètres → Convertir un profil version 2…** sur l'écran de démarrage, ou avec `python -m bippass.backward.v2_to_v3 <fichier.encrypted>`. Le nouveau profil garde les mêmes mots de passe, et l'ancien fichier n'est pas modifié.
-
-## Aide
-
-Le guide d'utilisation complet est intégré à bippass : ouvrez **⚙ Paramètres → Aide** dans la barre d'outils. Il détaille chaque bouton, menu et raccourci clavier, et s'affiche dans la langue de l'interface (anglais, français ou espagnol) ; comme le reste de l'application, il fonctionne hors ligne. En ligne de commande, `help <commande>` détaille chaque commande.
-
-## Raccourcis clavier
+### Raccourcis clavier
 
 | Raccourci | Action |
 | --- | --- |
@@ -97,6 +112,57 @@ Le guide d'utilisation complet est intégré à bippass : ouvrez **⚙ Paramètr
 | `Ctrl 0` | Réinitialiser le zoom |
 | `Ctrl+A` | Sélectionner tous les éléments de la liste (pour les déplacer vers un autre coffre) |
 | `Entrée` / double-clic | Ouvrir l'élément sélectionné |
+
+## Ligne de commande (CLI)
+
+Lancez le shell avec :
+
+```bash
+bippass                         # ou : python -m bippass
+bippass chemin/du/profil.bippass  # charge ce profil au démarrage
+```
+
+Le shell fonctionne comme un petit système de fichiers : le profil est la racine, les coffres sont des dossiers et les éléments des entrées. L'invite affiche le profil, son état (`locked`, puis `unlocked|encrypted`, puis `unlocked|decrypted`) et l'endroit où vous êtes. Les mots de passe sont toujours demandés sans écho, jamais tapés en arguments d'une commande.
+
+Quelques exemples (les commandes et leur aide sont en anglais) :
+
+```text
+profiles                        # liste vos profils
+load 1                          # charge le profil n°1 de la liste (ou : load -p <fichier>, load -n <libellé>)
+unlock                          # demande le mot de passe primaire
+decrypt                         # demande le mot de passe secondaire (pour voir les secrets)
+
+ls                              # liste ce qui est ici (coffres, éléments, ou champs d'un élément)
+cd 2                            # entre dans le coffre n°2
+cd Perso/GitHub                 # entre dans un élément, par son chemin (Tab le complète)
+show                            # affiche l'élément, secrets masqués
+copy password                   # copie le mot de passe (effacé après 30 s)
+totp                            # affiche le code TOTP courant
+web                             # ouvre le site web dans le navigateur
+cd ..                           # revient au coffre
+
+add Netflix                     # nouvel élément dans le coffre
+cd Netflix
+addto login --values alice@example.com
+addto password --generate 24
+add -k secret PIN               # nouveau champ personnalisé chiffré
+save                            # écrit les modifications dans le fichier
+lock                            # enregistre, ferme le profil et efface l'écran
+quit
+```
+
+Les commandes agissent sur ce qui est listé là où vous êtes : `add`, `rename` et `remove` agissent sur les coffres à la racine, sur les éléments dans un coffre, et sur les champs personnalisés dans un élément. Les éléments existants se désignent par leur numéro (`rename 3 Personnel`, `remove 2`, `remove c1`), et `remove` demande confirmation.
+
+Tapez `help` pour la liste des commandes, et `help <commande>` pour le détail de l'une d'elles (par exemple `help cd`).
+
+## Convertir un profil version 2
+
+Les profils de la version précédente (`*.encrypted`) ne sont plus listés : convertissez-les d'abord, avec **⚙ Paramètres → Convertir un profil version 2…** sur l'écran de démarrage de la GUI, ou avec `python -m bippass.backward.v2_to_v3 <fichier.encrypted>`. Le nouveau profil garde les mêmes mots de passe, et l'ancien fichier n'est pas modifié.
+
+## Aide
+
+- **GUI** : **⚙ Paramètres → Aide** détaille chaque bouton, menu et raccourci clavier, dans la langue de l'interface (anglais, français ou espagnol), hors ligne comme le reste de l'application.
+- **CLI** : `help` liste toutes les commandes, et `help <commande>` détaille l'une d'elles.
 
 ## Où sont vos fichiers
 

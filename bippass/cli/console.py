@@ -65,9 +65,11 @@ STYLES: dict[str, str] = {
     "ok": "green",              # success messages
     "warn": "yellow",           # needs-conversion profiles, warnings
     "error": "bold red",        # errors
+    "hint": "cyan",             # hints: what to type next
     "locked": "bold red",       # prompt: locked state
-    "unlocked": "bold yellow",  # prompt: profile unlocked, data key not available
-    "decrypted": "bold green",  # prompt: data key available
+    "unlocked": "bold green",   # prompt: profile unlocked
+    "encrypted": "bold red",    # prompt: secrets encrypted (data key not available)
+    "decrypted": "bold green",  # prompt: secrets can be shown (data key available)
     "path": "blue",             # prompt: current location
 }
 
@@ -217,6 +219,41 @@ class Output:
             "  ".join("-" * w for w in widths),
         ]
         lines += ["  ".join(c.ljust(w) for c, w in zip(row, widths)).rstrip() for row in rows]
+        self.stream.write("\n".join(lines) + "\n")
+
+    def grid(self, rows: Sequence[Sequence[str]], wrap: Sequence[bool]) -> None:
+        """
+        Write aligned columns, without borders nor header.
+
+        Parameters
+        ----------
+        rows : Sequence of Sequence of str
+            Cells, built with :meth:`style` (already escaped).
+
+        wrap : Sequence of bool
+            For each column, whether long cells may be wrapped. In rich
+            mode, wrapped cells fold within their column (long URLs
+            included), so that the other columns stay aligned; the
+            other columns are never wrapped.
+
+        Notes
+        -----
+        In plain mode (redirected output, tests), nothing is wrapped:
+        columns are padded and separated by two spaces.
+        """
+        if not rows:
+            return
+        if self.rich:
+            grid = Table.grid(padding=(0, 2))
+            for can_wrap in wrap:
+                grid.add_column(no_wrap=not can_wrap, overflow="fold" if can_wrap else "ellipsis")
+            for row in rows:
+                grid.add_row(*row)
+            self._rich_console.print(grid)
+            return
+        widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
+        widths[-1] = 0
+        lines = ["  ".join(c.ljust(w) for c, w in zip(row, widths)).rstrip() for row in rows]
         self.stream.write("\n".join(lines) + "\n")
 
     def prompt(self, markup: str) -> str:

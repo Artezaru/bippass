@@ -225,49 +225,46 @@ def print_item(out: Output, item: Item) -> None:
 
     Notes
     -----
-    Every value of every field is numbered (``[1]``, ``[2]``...), so
-    that it can be given to ``reveal``, ``editfield`` or
-    ``removefield``. Encrypted values are replaced by :data:`MASK`.
-    Custom fields are listed with their reference (see
-    :func:`custom_ref`), and ``(no value)`` when empty. Nothing is
-    decrypted.
+    The name, then one aligned grid: field label, value number, value.
+    A field with a single value shows it without number; a field with
+    several values numbers them (``1``, ``2``...), the numbers given to
+    ``reveal``, ``copy``, ``edit``... Empty predefined fields are not
+    shown; custom fields always are, with their reference (``c1``,
+    ``c2``...), and ``(no value)`` when empty. Long values wrap within
+    their column. Encrypted values are replaced by :data:`MASK`:
+    nothing is decrypted. Dates and the short UUID come last.
     """
-    _field(out, "name", item.get_name() or UNNAMED, "title")
-    _field(out, "uuid", item.uuid, "muted")
-    _field(out, "created", short_date(item.creation_date), "muted")
-    _field(out, "modified", short_date(item.modification_date), "muted")
-    color = item.get_color()
-    if color is not None:
-        _field(out, "color", color)
-    _field(out, "icon", "yes" if item.get_icon() else "no", "muted")
+    out.text(item.get_name() or UNNAMED, "title")
+    rows: list[list[str]] = []
+
+    def add(label: str, values: list[str], role: str | None, ref: str | None = None) -> None:
+        head = out.style(label, "label") + (out.style(f" {ref}", "ref") if ref else "")
+        if not values:
+            rows.append([head, "", out.style("(no value)", "muted")])
+        elif len(values) == 1:
+            rows.append([head, "", out.style(values[0], role)])
+        else:
+            for i, value in enumerate(values, 1):
+                rows.append([head if i == 1 else "", out.style(str(i), "muted"), out.style(value, role)])
 
     for field, kind in _FIELDS.items():
         if kind is FieldKind.CLEAR:
-            for i, value in enumerate(item.get(cast(ClearField, field))):
-                _field(out, field[:-1], value, number=i + 1)
+            values = list(item.get(cast(ClearField, field)))
+            role = None
         else:
-            for i in range(item.count(field)):
-                _field(out, field[:-1], MASK, "muted", number=i + 1)
-
-    custom_ids = item.custom_ids()
-    if not custom_ids:
-        return
-    out.text("custom fields:", "title")
-    width = max(len(item.custom_name(c)) for c in custom_ids)
-    for index, custom_id in enumerate(custom_ids):
-        head = (
-            out.style("  ")
-            + out.style(f"{custom_ref(index):<4}", "ref")
-            + out.style(f"{item.custom_name(custom_id):<{width}} : ", "label")
-        )
+            values, role = [MASK] * item.count(field), "muted"
+        if values:
+            add(field[:-1], values, role)
+    for index, custom_id in enumerate(item.custom_ids()):
         if item.custom_kind(custom_id) is FieldKind.CLEAR:
-            values = [out.style(str(v)) + out.style(f"  [{i + 1}]", "muted")
-                      for i, v in enumerate(item.get_custom(custom_id))]
+            values, role = [str(v) for v in item.get_custom(custom_id)], None
         else:
-            values = [out.style(f"{MASK}  [{i + 1}]", "muted")
-                      for i in range(item.custom_count(custom_id))]
-        for value in values or [out.style("(no value)", "muted")]:
-            out.line(head + value)
+            values, role = [MASK] * item.custom_count(custom_id), "muted"
+        add(item.custom_name(custom_id), values, role, custom_ref(index))
+
+    out.grid(rows, wrap=[False, False, True])
+    out.text(f"created {short_date(item.creation_date)} \u00b7 modified "
+             f"{short_date(item.modification_date)} \u00b7 uuid {short_uuid(item.uuid)}", "muted")
 
 
 def print_info(out: Output, manager: PasswordManager, path: str | None) -> None:

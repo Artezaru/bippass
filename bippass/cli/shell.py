@@ -27,14 +27,18 @@ vaults are directories, and their items are entries::
 
 Typical session::
 
-    bippass> load ~/.bippass/profiles/6f1c2e4a-....bippass
-    bippass[Alice|locked]> unlock          # asks the primary password
-    bippass[Alice|unlocked]> decrypt       # asks the secondary password
-    bippass[Alice|decrypted]> ls
-    bippass[Alice|decrypted]> cd Perso
-    bippass[Alice|decrypted]:/Perso> cd 2
-    bippass[Alice|decrypted]:/Perso/GitHub> reveal password
-    bippass[Alice|decrypted]:/Perso/GitHub> close
+    bippass> profiles
+    bippass> load 1
+    bippass[Alice|locked]> unlock                     # asks the primary password
+    bippass[Alice|unlocked|encrypted]:/> decrypt      # asks the secondary password
+    bippass[Alice|unlocked|decrypted]:/> ls
+    bippass[Alice|unlocked|decrypted]:/> cd Perso
+    bippass[Alice|unlocked|decrypted]:/Perso> cd 2
+    bippass[Alice|unlocked|decrypted]:/Perso/GitHub> reveal password
+    bippass[Alice|unlocked|decrypted]:/Perso/GitHub> close
+
+``load`` and ``cd`` take a number, a path or a name: see
+:mod:`bippass.cli.navigation` for ``cd``, and :meth:`BippassShell.do_load`.
 
 Passwords are always asked interactively, without echo (see
 :func:`bippass.cli.common.ask_password`), never given as command
@@ -48,9 +52,11 @@ the ``do_*`` docstrings just point to it.
 from __future__ import annotations
 
 import cmd
+import re
 import shlex
 import threading
 import traceback
+import webbrowser
 from pathlib import Path
 from typing import Sequence
 
@@ -63,11 +69,28 @@ from ..core.totp import generate_totp_code
 from . import clipboard
 from . import formatting as fmt
 from . import help_texts
-from .common import CommandError, ask_password
+from . import navigation as nav
+from .common import CommandError, ask_password, split_mode, take_flag
+from .completion import CompletionCommands
 from .console import Output
 from .editing import EditingCommands
 from .profile_commands import ProfileCommands
-from .references import FieldRef, resolve, resolve_field, split_number
+from .references import FieldRef, resolve_field, split_number
+
+
+#: Hint shown at start, and whenever no profile is open any more.
+WELCOME_HINT = ('Welcome to bippass! Type "profiles" to see the existing profiles, '
+                '"create" to create one, or "load" to load one ("help" lists every command).')
+
+#: Hint shown once a profile is loaded.
+LOADED_HINT = 'Type "unlock" to unlock the profile, then "decrypt" to decrypt its secrets.'
+
+#: Options of "load" (see BippassShell.do_load).
+LOAD_MODES = {"-i": "i", "--index": "i", "-n": "n", "--name": "n", "-p": "p", "--path": "p"}
+
+#: Options of "cd" (see bippass.cli.navigation).
+CD_MODES = {"-i": "i", "--index": "i", "-n": "n", "--name": "n",
+            "-p": "p", "--path": "p", "-u": "u", "--uuid": "u"}
 
 
 #: Errors caused by what the user typed or by the files they named:
@@ -82,7 +105,7 @@ USER_ERRORS: tuple[type[BaseException], ...] = (
 )
 
 
-class BippassShell(EditingCommands, ProfileCommands, cmd.Cmd):
+class BippassShell(CompletionCommands, EditingCommands, ProfileCommands, cmd.Cmd):
     """
     Interactive shell browsing one password manager at a time.
 
@@ -141,28 +164,41 @@ class BippassShell(EditingCommands, ProfileCommands, cmd.Cmd):
 
     @property
     def prompt(self) -> str:  # type: ignore[override]
-        """Prompt showing the profile label, its state, and the current location."""
+        """
+        Prompt showing the profile label, its state, and the current location.
+
+        Notes
+        -----
+        ``[label|locked]`` (red), then ``[label|unlocked|encrypted]``
+        (green, red) once unlocked, and ``[label|unlocked|decrypted]``
+        (green, green) once the secrets can be shown. A ``*`` after the
+        label marks unsaved changes.
+        """
         out = self.out
         if self.manager is None:
             return out.prompt(out.style("bippass", "title") + out.style("> "))
-        state = fmt.state_of(self.manager)
         label = self.manager.label or fmt.UNNAMED
         markup = (
             out.style("bippass", "title") + out.style("[")
             + out.style(label) + (out.style("*", "warn") if self.dirty else "")
-            + out.style("|") + out.style(state, state) + out.style("]")
+            + out.style("|")
         )
-        if state != "locked":
-            markup += out.style(":") + out.style(self._location(), "path")
+        if not self.manager.is_unlocked:
+            return out.prompt(markup + out.style("locked", "locked") + out.style("]> "))
+        secrets = "decrypted" if self.manager.is_decrypted else "encrypted"
+        markup += (out.style("unlocked", "unlocked") + out.style("|")
+                   + out.style(secrets, secrets) + out.style("]")
+                   + out.style(":") + out.style(self._location(), "path"))
         return out.prompt(markup + out.style("> "))
 
     def preloop(self) -> None:
         """Greet the user once, when the interactive loop first starts; arm the auto-lock."""
         self._arm_lock_timer()
+        self._setup_completion()
         if not self._greeted:
             self._greeted = True
-            self.out.line(self.out.style("bippass", "title")
-                          + self.out.style(' command line. Type "help" for the list of commands.'))
+            if self.manager is None:
+                self._print(WELCOME_HINT, "hint")
 
     def cmdloop(self, intro: str | None = None) -> None:
         """Run the interactive loop; Ctrl-C at the prompt cancels the line."""
@@ -233,7 +269,8 @@ class BippassShell(EditingCommands, ProfileCommands, cmd.Cmd):
                     self._print(f"Not auto-locked: saving failed ({exc}).", "warn")
                     return
             self._drop()
-            self._clear_screen('Locked after inactivity. Use "load" to open a profile.')
+            self._clear_screen("Locked after inactivity.")
+            self._print(WELCOME_HINT, "hint")
             self.stdout.write(self.prompt)
             self.stdout.flush()
         finally:
@@ -339,24 +376,22 @@ class BippassShell(EditingCommands, ProfileCommands, cmd.Cmd):
             raise CommandError('Go into an item first ("cd <item>").')
         return item
 
+    @property
+    def location(self) -> nav.Location:
+        """Current location, as ``(vault_uuid, item_uuid)`` (see :mod:`bippass.cli.navigation`)."""
+        return (self.vault_uuid, self.item_uuid)
+
+    @location.setter
+    def location(self, value: nav.Location) -> None:
+        self.vault_uuid, self.item_uuid = value
+
     def _location(self) -> str:
         """Return the current location, e.g. ``/Perso/GitHub``."""
-        vault, item = self._vault(), self._item()
-        parts = [p for p in (
-            vault and (vault.get_name() or fmt.short_uuid(vault.uuid)),
-            item and (item.get_name() or fmt.short_uuid(item.uuid)),
-        ) if p]
-        return "/" + "/".join(parts)
+        return nav.describe(self._require_unlocked(), self.location)
 
-    def _resolve_vault(self, token: str) -> Vault:
-        """Find a vault of the profile from what the user typed."""
-        return resolve(token, self._require_unlocked().get_vaults(),
-                       lambda v: v.uuid, lambda v: v.get_name(), "vault")
-
-    def _resolve_item(self, token: str, vault: Vault) -> Item:
-        """Find an item of a vault from what the user typed."""
-        return resolve(token, vault.sorted_items(),
-                       lambda i: i.uuid, lambda i: i.get_name(), "item")
+    def _confirm(self, question: str) -> bool:
+        """Ask a yes/no question; only ``y`` or ``yes`` answers yes."""
+        return self._ask_line(f"{question} [y/N] ").strip().casefold() in ("y", "yes")
 
     def _changed(self) -> None:
         """Record that the profile has unsaved changes."""
@@ -406,26 +441,64 @@ class BippassShell(EditingCommands, ProfileCommands, cmd.Cmd):
             return
         fmt.print_profiles(self.out, self._profiles)
 
+    def _load_mode_i(self, token: str) -> Path:
+        """``load -i``: the profile numbered ``token`` by "profiles"."""
+        if not token.isdigit():
+            raise CommandError(f'{token!r} is not a profile number (see "profiles").')
+        self._profiles = list_existing_profiles()
+        index = int(token) - 1
+        if not 0 <= index < len(self._profiles):
+            raise CommandError(f'No profile #{token}: see "profiles".')
+        return self._profiles[index].path
+
+    def _load_mode_n(self, label: str) -> Path:
+        """``load -n``: the only profile labelled ``label`` (case-insensitive), as listed by "profiles"."""
+        self._profiles = list_existing_profiles()
+        matches = [(i, e) for i, e in enumerate(self._profiles, 1)
+                   if (e.label or "").casefold() == label.casefold()]
+        if len(matches) == 1:
+            return matches[0][1].path
+        if not matches:
+            raise CommandError(f'No profile labelled {label!r}: see "profiles".')
+        numbers = ", ".join(f"#{i}" for i, _ in matches)
+        raise CommandError(f"{len(matches)} profiles are labelled {label!r} ({numbers}): "
+                           'use "load -i <number>".')
+
+    @staticmethod
+    def _load_mode_p(path: str) -> Path:
+        """``load -p``: a profile file (``~`` expanded)."""
+        found = Path(path).expanduser()
+        if not found.is_file():
+            raise CommandError(f"No profile file {str(found)!r}.")
+        return found
+
     def do_load(self, arg: str) -> None:
         """``load``: see :data:`bippass.cli.help_texts.COMMANDS`."""
-        args = self._check_discard(self._args(arg), "load <path | number>")
-        if len(args) != 1:
-            raise CommandError("Usage: load <path | number> [--discard]")
-        token = args[0]
-        if token.isdigit() and not Path(token).exists():
-            if not self._profiles:
-                self._profiles = list_existing_profiles()
-            index = int(token) - 1
-            if not 0 <= index < len(self._profiles):
-                raise CommandError(f'No profile #{token}: see "profiles".')
-            path = self._profiles[index].path
-        else:
-            path = Path(token).expanduser()
+        arg, discard = take_flag(arg, "--discard")
+        mode, value = split_mode(arg, LOAD_MODES)
+        if not value:
+            raise CommandError("Usage: load [-i | -n | -p] <number | label | path> [--discard]")
+        self._check_discard(["--discard"] if discard else [], "load ...")
+        if mode == "i":
+            path = self._load_mode_i(value)
+        elif mode == "n":
+            path = self._load_mode_n(value)
+        elif mode == "p":
+            path = self._load_mode_p(value)
+        else:               # -i, then -p (never -n)
+            try:
+                path = self._load_mode_i(value)
+            except CommandError as by_index:
+                try:
+                    path = self._load_mode_p(value)
+                except CommandError as by_path:
+                    raise (by_index if value.isdigit() else by_path) from None
 
         manager = PasswordManager.read(path)
         self._drop()
         self.manager, self.path = manager, path
-        self._print(f'Loaded {path}. Use "unlock" to open it.', "ok")
+        self._print(f"Loaded {path}.", "ok")
+        self._print(LOADED_HINT, "hint")
 
     def do_unlock(self, arg: str) -> None:
         """``unlock``: see :data:`bippass.cli.help_texts.COMMANDS`."""
@@ -486,7 +559,8 @@ class BippassShell(EditingCommands, ProfileCommands, cmd.Cmd):
             saved = self.path
         self._drop()
         done = f"{saved} saved and closed" if saved else "closed (nothing to save)"
-        self._clear_screen(f'Locked: {done}. Use "load" to open a profile.')
+        self._clear_screen(f"Locked: {done}.")
+        self._print(WELCOME_HINT, "hint")
 
     def do_close(self, arg: str) -> None:
         """``close``: see :data:`bippass.cli.help_texts.COMMANDS`."""
@@ -495,6 +569,7 @@ class BippassShell(EditingCommands, ProfileCommands, cmd.Cmd):
             raise CommandError("Usage: close [--discard]")
         self._drop()
         self._print("Closed.", "ok")
+        self._print(WELCOME_HINT, "hint")
 
     # ----------------
     # Navigation
@@ -507,27 +582,22 @@ class BippassShell(EditingCommands, ProfileCommands, cmd.Cmd):
         self._print(self._location())
 
     def do_cd(self, arg: str) -> None:
-        """``cd``: see :data:`bippass.cli.help_texts.COMMANDS`."""
-        self._require_unlocked()
-        args = self._args(arg)
-        if not args:
-            raise CommandError("Usage: cd <vault | item | .. | />")
-        target = " ".join(args)  # unquoted names with spaces
-        if target == "/":
-            self.vault_uuid = self.item_uuid = None
-        elif target == "..":
-            if self.item_uuid is not None:
-                self.item_uuid = None
-            else:
-                self.vault_uuid = None
-        elif self.item_uuid is not None:
-            raise CommandError('Already in an item: use "cd .." first.')
-        elif self.vault_uuid is None:
-            self.vault_uuid = self._resolve_vault(target).uuid
+        """``cd``: see :data:`bippass.cli.help_texts.COMMANDS` and :mod:`bippass.cli.navigation`."""
+        manager = self._require_unlocked()
+        mode, value = split_mode(arg, CD_MODES)
+        if not value:
+            raise CommandError("Usage: cd [-i | -p | -n | -u] <number | path | name | uuid>")
+        here = self.location
+        if mode == "i":
+            self.location = nav.cd_mode_i(manager, here, value)
+        elif mode == "p":
+            self.location = nav.cd_mode_p(manager, here, value)
+        elif mode == "n":
+            self.location = nav.cd_mode_n(manager, here, value)
+        elif mode == "u":
+            self.location = nav.cd_mode_u(manager, value)
         else:
-            vault = self._vault()
-            assert vault is not None
-            self.item_uuid = self._resolve_item(target, vault).uuid
+            self.location = nav.cd_default(manager, here, value)
 
     def do_home(self, arg: str) -> None:
         """``home``: see :data:`bippass.cli.help_texts.COMMANDS`."""
@@ -648,6 +718,46 @@ class BippassShell(EditingCommands, ProfileCommands, cmd.Cmd):
         shown = f"{label} [{number}]" if number else label
         self._print(f"Copied {shown} to the clipboard (cleared in "
                     f"{self._clipboard.clear_after_s:g} s).", "ok")
+
+    # ----------------
+    # Opening values
+    # ----------------
+
+    def _open_value(self, arg: str, field: str, command: str, to_url) -> None:
+        """
+        Open one value of a predefined field of the current item.
+
+        Parameters
+        ----------
+        field : str
+            Stored field name (``"websites"``, ``"emails"``).
+
+        command : str
+            Command name, for messages.
+
+        to_url : callable
+            Turns the value into the URL given to the web browser.
+        """
+        item = self._current_item()
+        args = self._args(arg)
+        if len(args) > 1:
+            raise CommandError(f"Usage: {command} [number]")
+        value = FieldRef(item, predefined=field).index(args[0] if args else None)
+        target = FieldRef(item, predefined=field).get()[value]
+        url = to_url(target.strip())
+        if not webbrowser.open(url):
+            raise CommandError(f"No web browser or mail client found to open {url!r}.")
+        self._print(f"Opened {url}.", "ok")
+
+    def do_web(self, arg: str) -> None:
+        """``web``: see :data:`bippass.cli.help_texts.COMMANDS`."""
+        self._open_value(arg, "websites", "web",
+                         lambda v: v if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*://", v) else f"https://{v}")
+
+    def do_email(self, arg: str) -> None:
+        """``email``: see :data:`bippass.cli.help_texts.COMMANDS`."""
+        self._open_value(arg, "emails", "email",
+                         lambda v: v if v.casefold().startswith("mailto:") else f"mailto:{v}")
 
     # ----------------
     # Help and exit

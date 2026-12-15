@@ -18,8 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 What the user refers to on the command line: vaults, items, fields, values.
 
-- :func:`resolve` finds a vault or an item from a number, a UUID
-  (prefix) or a name;
+- vaults and items are found by :mod:`bippass.cli.navigation`;
 - :func:`resolve_field` finds a field of an item, predefined (``login``,
   ``password``...) or custom (``c1``, ``c2``... or its name), as a
   :class:`FieldRef` that hides the difference between both;
@@ -33,7 +32,7 @@ Names are compared case- and accent-insensitively, as in the GUI
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, ContextManager, Sequence, TypeVar, cast
+from typing import ContextManager, Sequence, cast
 
 from ..core.common import _normalize
 from ..core.datakey import DataKey
@@ -43,58 +42,8 @@ from . import formatting as fmt
 from .common import CommandError
 
 
-T = TypeVar("T")
-
 #: Predefined fields: singular name shown by "show" -> stored (plural) name.
 PREDEFINED: dict[str, ItemField] = {name[:-1]: name for name in _FIELDS}
-
-
-def resolve(
-    token: str,
-    candidates: Sequence[T],
-    uuid_of: Callable[[T], str],
-    name_of: Callable[[T], str | None],
-    what: str,
-) -> T:
-    """
-    Find one element from what the user typed.
-
-    Parameters
-    ----------
-    token : str
-        Typed reference: a number (1-based, in listing order), a UUID or
-        a UUID prefix of at least 4 characters, or a name (case- and
-        accent-insensitive).
-
-    candidates : Sequence
-        Elements to choose from, in listing order.
-
-    uuid_of, name_of : callable
-        Accessors to the UUID and the name of an element.
-
-    what : str
-        Kind of element, for error messages.
-
-    Raises
-    ------
-    CommandError
-        If no element, or more than one, matches ``token``.
-    """
-    if token.isdigit():
-        index = int(token) - 1
-        if 0 <= index < len(candidates):
-            return candidates[index]
-        raise CommandError(f"No {what} #{token}.")
-
-    lowered, wanted = token.casefold(), _normalize(token)
-    by_uuid = [c for c in candidates if len(token) >= 4 and uuid_of(c).startswith(lowered)]
-    by_name = [c for c in candidates if _normalize(name_of(c) or "") == wanted]
-    matches = by_uuid or by_name
-    if len(matches) == 1:
-        return matches[0]
-    if not matches:
-        raise CommandError(f"No {what} matches {token!r}.")
-    raise CommandError(f"{len(matches)} {what}s match {token!r}: use its number or UUID instead.")
 
 
 def split_number(tokens: Sequence[str]) -> tuple[str, str | None]:
@@ -171,6 +120,28 @@ def resolve_custom(item: Item, token: str) -> str:
     if not matches:
         raise CommandError(f'No field {token!r}: see "show".')
     raise CommandError(f"Several custom fields are named {token!r}: use {' or '.join(matches)}.")
+
+
+def resolve_custom_ref(item: Item, token: str) -> str:
+    """
+    Find a custom field of an item from its reference only (``c1``, ``c2``...).
+
+    Used by ``rename`` and ``remove``, which never take a name: a
+    reference is unique, a name may not be.
+
+    Raises
+    ------
+    CommandError
+        If ``token`` is not the reference of a custom field of ``item``.
+    """
+    custom_ids = item.custom_ids()
+    refs = {fmt.custom_ref(i): c for i, c in enumerate(custom_ids)}
+    if token.casefold() in refs:
+        return refs[token.casefold()]
+    if not custom_ids:
+        raise CommandError("This item has no custom field.")
+    raise CommandError(f"No custom field {token!r}: give its reference, c1 to "
+                       f"c{len(custom_ids)} (see \"show\").")
 
 
 @dataclass(frozen=True)

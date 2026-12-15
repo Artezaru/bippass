@@ -7,7 +7,7 @@
 #    make bump level=patch
 #    make commit message="Release 1.2.3"
 #    make push
-#    make pushtag          -> launches build.yml, publish.yml, docs.yml
+#    make pushtag          -> launches build.yml (executables + GitHub release)
 #
 #  Documentation (call in this order):
 #    make clean
@@ -50,7 +50,7 @@ PYTHON  := $(venv)/bin/python
 BUMPVER_FILE = .bumpver.toml
 version = $(shell sed -n 's/^current_version *= *"\(.*\)"/\1/p' $(BUMPVER_FILE))
 
-.PHONY: help install version main test bump clean html open commit push pushtag
+.PHONY: help install version main gui test bump clean html open commit push pushtag
 
 # -----------------------------------------------------------------------------
 #  Help
@@ -59,11 +59,12 @@ help:
 	@echo "Usage: make <target> [variable=value]"
 	echo ""
 	echo "Setup"
-	echo "  install   [venv=venv]  Create the venv if needed, pip install -e . + docs/dev tools"
+	echo "  install   [venv=venv]  Create the venv if needed, pip install -e \".[all]\" + docs/dev tools"
 	echo ""
 	echo "Development"
 	echo "  version                Show the current version of the package"
-	echo "  main      [venv=venv]  Run the application (python -m $(PACKAGE_DIR))"
+	echo "  main      [venv=venv]  Run the command line (python -m $(PACKAGE_DIR))"
+	echo "  gui       [venv=venv]  Run the desktop interface (needs PyQt5)"
 	echo "  test      [venv=venv]  Run the tests with pytest ($(TESTS_DIR)/)"
 	echo "  bump      level=major|minor|patch  Update the package version with bumpver"
 	echo ""
@@ -90,7 +91,7 @@ install:
 	fi
 	echo "Installing the package in editable mode..."
 	"$(PYTHON)" -m pip install --upgrade pip
-	"$(PYTHON)" -m pip install -e .
+	"$(PYTHON)" -m pip install -e ".[all]"
 	echo "Installing documentation and development tools..."
 	"$(PYTHON)" -m pip install $(DOCS_REQUIREMENTS) $(DEV_REQUIREMENTS)
 	echo "Installation complete."
@@ -103,6 +104,9 @@ version:
 
 main:
 	@"$(PYTHON)" -m $(PACKAGE_DIR)
+
+gui:
+	@"$(PYTHON)" -c "from $(PACKAGE_DIR).__main__ import __main_gui__; __main_gui__()"
 
 test:
 	@"$(PYTHON)" -m pytest $(TESTS_DIR)
@@ -194,7 +198,7 @@ pushtag:
 			echo "Error: tag $$TAG already exists."
 			echo "  - New release: 'make bump level=...' then commit/push/pushtag."
 			echo "  - Move the tag anyway: 'make pushtag force=true'"
-			echo "    (PyPI will refuse to upload the same version twice)."
+			echo "    (the executables of the release are then rebuilt)."
 			exit 1
 		fi
 		echo "Moving existing tag $$TAG..."

@@ -21,6 +21,7 @@ Small helpers shared by the shell modules.
 from __future__ import annotations
 
 import getpass
+import re
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Iterator
 
@@ -38,6 +39,65 @@ if TYPE_CHECKING:
 
 class CommandError(Exception):
     """Raised by a command to report a user error, without a traceback."""
+
+
+def take_flag(arg: str, *names: str) -> tuple[str, bool]:
+    """
+    Remove a flag (``--force``, ``-f``...) from raw command arguments.
+
+    Parameters
+    ----------
+    arg : str
+        Raw arguments, as typed.
+
+    *names : str
+        Spellings of the flag.
+
+    Returns
+    -------
+    tuple of (str, bool)
+        The arguments without the flag (stripped), and whether it was
+        there. Only whole words are removed.
+    """
+    pattern = r"(?:^|\s)(?:" + "|".join(re.escape(n) for n in names) + r")(?=\s|$)"
+    rest, count = re.subn(pattern, " ", arg)
+    return rest.strip(), bool(count)
+
+
+def split_mode(arg: str, modes: dict[str, str]) -> tuple[str | None, str]:
+    """
+    Split a leading mode option (``-i 3``, ``--name My vault``) from its value.
+
+    Parameters
+    ----------
+    arg : str
+        Raw arguments, as typed.
+
+    modes : dict
+        Option spelling -> mode (e.g. ``{"-i": "i", "--index": "i"}``).
+
+    Returns
+    -------
+    tuple of (str or None, str)
+        The mode (``None`` if the first word is not one of ``modes``),
+        and the value: the rest of the line, as typed (spaces and ``/``
+        included, no quotes needed), without surrounding quotes.
+
+    Raises
+    ------
+    CommandError
+        If a mode is given without value.
+    """
+    match = re.match(r"\s*(\S+)\s*(.*?)\s*$", arg, re.S)
+    mode = None
+    value = arg.strip()
+    if match and match.group(1) in modes:
+        mode, value = modes[match.group(1)], match.group(2)
+        if not value:
+            raise CommandError(f"{match.group(1)} needs a value.")
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1]
+    return mode, value
 
 
 def ask_password(prompt: str) -> bytearray:
@@ -154,8 +214,9 @@ class ShellContract:
         def _vault(self) -> Vault | None: ...
         def _item(self) -> Item | None: ...
         def _current_item(self) -> Item: ...
-        def _resolve_vault(self, token: str) -> Vault: ...
-        def _resolve_item(self, token: str, vault: Vault) -> Item: ...
+        location: tuple[str | None, str | None]
+
+        def _confirm(self, question: str) -> bool: ...
         def _check_discard(self, args: list[str], command: str) -> list[str]: ...
         def _changed(self) -> None: ...
         def _drop(self) -> None: ...

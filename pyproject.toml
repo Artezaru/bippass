@@ -24,10 +24,19 @@ classifiers = [
     "Topic :: Utilities",
 ]
 dependencies = [
-    "pyqt5",
     "pyaescbc>=3.0.0",
-    "rich",
 ]
+
+[project.optional-dependencies]
+# Graphical interface ("bippass-gui"); the command line works without it.
+gui = ["pyqt5"]
+# Colors and tables in the command line (plain text without it).
+color = ["rich"]
+# Clipboard on every platform (otherwise: clip, pbcopy, wl-copy, xclip or xsel).
+clipboard = ["pyperclip"]
+# Tab completion in the command line on Windows (built in elsewhere).
+completion = ["pyreadline3; sys_platform == 'win32'"]
+all = ["bippass[gui,color,clipboard,completion]"]
 
 [project.scripts]
 bippass = "bippass.__main__:__main__"
