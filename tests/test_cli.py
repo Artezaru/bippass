@@ -117,11 +117,11 @@ def test_editing_session(profile, monkeypatch, tmp_path):
     secrets = ["prim", "sec", "newpw", "newpw", "JBSWY3DPEHPK3PXP", "1234", "1234", "edited", "edited"]
     s, out = run([f"load {profile}", "unlock", "decrypt",
                   "add Banque", "cd Perso", "add New Site", "pwd", "cd New Site", "pwd",
-                  "addto login --values bob", "addto website --values https://a.example.com",
-                  "addto website --values https://b.example.com", "addto password",
-                  "addto totp", "add -k secret Card PIN", "add -k clear Note --values hello world",
-                  "addto password --generate 12", "show",
-                  "edit login --value bobby", "edit website 2 --value https://c.example.com",
+                  "addto login -v bob", "addto website -v https://a.example.com",
+                  "addto website -v https://b.example.com", "addto password",
+                  "addto totp", "add -k secret Card PIN", "add -k clear Note -v hello world",
+                  "addto password -g 12", "show",
+                  "edit login -v bobby", "edit website 2 -v https://c.example.com",
                   "edit password 1", "removefrom website 1", "removefrom password 2",
                   "remove c2 -f", "cd ..", "rename 2 Renamed Site", "cd /",
                   'move -p "Perso/Renamed Site" Banque', "cd /Banque/Renamed Site", "pwd",
@@ -147,7 +147,7 @@ def test_remove_and_guards(profile, monkeypatch):
     answers = iter(["n", "y"])
     monkeypatch.setattr(builtins, "input", lambda prompt="": next(answers))
     s, out = run([f"load {profile}", "unlock", "remove Perso", "remove 1", "remove 1", "vaults",
-                  "addto login --values x", "cd Pro", "addto password", "add X", "add X",
+                  "addto login -v x", "cd Pro", "addto password", "add X", "add X",
                   "removefrom login", "edit password", "remove 1 -f", "ls", "close --discard"],
                  monkeypatch, ["prim"])
     assert "'Perso' is not a number" in out and "Nothing removed." in out
@@ -156,7 +156,7 @@ def test_remove_and_guards(profile, monkeypatch):
     assert s.manager is None
 
 def test_secret_never_on_command_line(profile, monkeypatch):
-    s, out = run([f"load {profile}", "unlock", "decrypt", "cd Perso", "cd GitHub", "addto password --values hunter3",
+    s, out = run([f"load {profile}", "unlock", "decrypt", "cd Perso", "cd GitHub", "addto password -v hunter3",
                   "addto password"], monkeypatch, ["prim", "sec", "a", "b"])
     assert "never typed on the command line" in out and "The two values differ" in out
 
@@ -170,26 +170,26 @@ def test_clear(monkeypatch):
     assert text == "error: Usage: clear\n"           # not a terminal: nothing written
 
 def test_show_numbers_every_value(profile, monkeypatch):
-    s, out = run([f"load {profile}", "unlock", "cd Perso", "cd GitHub", "addto login --values bob2",
-                  "addto website --values https://a.example.com", "show"], monkeypatch, ["prim"])
+    s, out = run([f"load {profile}", "unlock", "cd Perso", "cd GitHub", "addto login -v bob2",
+                  "addto website -v https://a.example.com", "show"], monkeypatch, ["prim"])
     # Several values: numbered; a single one: no number.
     assert re.search(r"^login +1  bob$", out, re.M) and re.search(r"^ +2  bob2$", out, re.M)
     assert re.search(r"^website +https://a.example.com$", out, re.M) and "[1]" not in out
 
 def test_add_custom_and_addto(profile, monkeypatch):
     s, out = run([f"load {profile}", "unlock", "decrypt", "cd Perso", "cd GitHub",
-                  "add -k clear Backup codes --values 1111; 2222 ; 3\\;3",
+                  "add -k clear Backup codes -v 1111; 2222 ; 3\\;3",
                   "add -k clear Backup codes",
-                  "add -k secret Card PIN --count 2",
-                  "addto c2 --values aaa; bbb", "addto Card PIN", "addto c1 --values x",
-                  "addto login --values bob2; bob3", "add login", "add -k secret X --values no",
+                  "add -k secret Card PIN -c 2",
+                  "addto c2 -v aaa; bbb", "addto Card PIN", "addto c1 -v x",
+                  "addto login -v bob2; bob3", "add login", "add -k secret X -v no",
                   "add -k other Y", "show"], monkeypatch, ["prim", "sec", "11", "11", "22", "22", "33", "33"])
     m = s.manager; it = m.get_item(s.item_uuid); ids = it.custom_ids()
     names = [it.custom_name(c) for c in ids]
     assert names[-3:] == ["Backup codes", "Backup codes", "Card PIN"]
     assert it.get_custom(ids[-3]) == ["1111", "2222", "3;3", "aaa", "bbb"]   # c2: first "Backup codes"
     assert it.get_custom(ids[-2]) == []
-    assert "Usage: addto c1 --values" not in out and "never typed on the command line" in out
+    assert "Usage: addto" not in out and "never typed on the command line" in out
     assert it.get_custom(ids[-1], data_key=m.data_key) == [b"11", b"22", b"33"]
     assert it.get("logins") == ["bob", "bob2", "bob3"]
     assert 'is a predefined field: use "addto login' in out and "Usage: add -k <clear | secret>" in out
@@ -219,13 +219,13 @@ def test_scoped_listings_and_accents(profile, monkeypatch):
 
 def test_editfield_syntax(profile, monkeypatch):
     s, out = run([f"load {profile}", "unlock", "decrypt", "cd Perso", "cd GitHub",
-                  "addto login --values a; b", "edit login --value x",
-                  "edit login 2 --value semi; colon", "edit login 2 --generate",
-                  "edit password --value no", "edit Recovery 2 --generate 8",
+                  "addto login -v a; b", "edit login -v x",
+                  "edit login 2 -v semi; colon", "edit login 2 -g",
+                  "edit password -v no", "edit Recovery 2 -g 8",
                   "edit Recovery 2"],
                  monkeypatch, ["prim", "sec", "new", "new"])
     it = s.manager.get_item(s.item_uuid)
-    assert "'login' has 3 values" in out and "--count and --generate are for secret fields" in out
+    assert "'login' has 3 values" in out and "-g (generate) is for passwords and secret custom fields only" in out
     assert it.get("logins") == ["bob", "semi; colon", "b"] and "never typed on the command line" in out
     rec = it.get_custom(it.custom_ids()[0], data_key=s.manager.data_key)
     assert rec[0] == b"r1" and rec[1] == b"new"
@@ -287,8 +287,8 @@ def test_export_import_generate(profile, tmp_path, monkeypatch):
 
 def test_totp_secrets_checked_never_generated(profile, monkeypatch):
     s, out = run([f"load {profile}", "unlock", "decrypt", "cd Perso", "cd GitHub",
-                  "addto totp --values toto", "edit totp --value toto",
-                  "addto totp --generate", "edit totp --generate",
+                  "addto totp -v toto", "edit totp -v toto",
+                  "addto totp -g", "edit totp -g",
                   "addto totp", "addto totp", "edit totp 1"],
                  monkeypatch, ["prim", "sec", "not base32 !", "kvaw 2zdp", "MZXW6YTB"])
     it = s.manager.get_item(s.item_uuid)
@@ -297,3 +297,35 @@ def test_totp_secrets_checked_never_generated(profile, monkeypatch):
     assert "Invalid TOTP secret (Base32 expected" in out
     # Invalid input refused and nothing stored; valid ones asked once, no "Repeat:".
     assert it.get("totps", data_key=s.manager.data_key) == [b"MZXW6YTB", b"kvaw 2zdp"]
+
+
+def test_clear_values_asked_with_echo(profile, monkeypatch):
+    import builtins
+    typed = iter(["bob2", "https://a.example.com", "https://b.example.com", "q1", "q2",
+                  "bobby", "", "late"])
+    prompts = []
+    monkeypatch.setattr(builtins, "input", lambda prompt="": prompts.append(prompt) or next(typed))
+    s, out = run([f"load {profile}", "unlock", "cd Perso", "cd GitHub",
+                  "addto login", "addto website -c 2", "add -k clear Questions -c 2",
+                  "edit login 2", "addto email", "addto login -c 2 -v x", "addto login -g",
+                  "add -k clear Empty", "add -k secret S -v no"], monkeypatch, ["prim"])
+    it = s.manager.get_item(s.item_uuid)
+    assert it.get("logins") == ["bob", "bobby"]
+    assert it.get("websites") == ["https://a.example.com", "https://b.example.com"]
+    names = {it.custom_name(c): it.get_custom(c) for c in it.custom_ids() if it.custom_kind(c).value == "clear"}
+    assert names == {"Questions": ["q1", "q2"], "Empty": []}
+    assert prompts[:3] == ["New login: ", "New website 1/2: ", "New website 2/2: "]
+    assert "New login [2] (now: bob2): " in prompts
+    assert "Empty value: nothing changed." in out and it.get("emails") == []
+    assert "Give the values with -v, or ask them with -c, not both." in out
+    assert "-g (generate) is for passwords and secret custom fields only." in out
+    assert "never typed on the command line" in out
+
+
+def test_long_options_still_accepted(profile, monkeypatch):
+    s, out = run([f"load {profile}", "unlock", "decrypt", "cd Perso", "cd GitHub",
+                  "addto login --values a; b", "edit login 3 --value c", "addto password --count 1 --generate 9"],
+                 monkeypatch, ["prim", "sec"])
+    it = s.manager.get_item(s.item_uuid)
+    assert it.get("logins") == ["bob", "a", "c"] and "error" not in out
+    assert len(it.get("passwords", data_key=s.manager.data_key)[-1]) == 9

@@ -1,21 +1,20 @@
+# bippass - Local python password manager with Qt-GUI based on Artezaru/pyaescbc.
+# Copyright (C) 2026 Artezaru, artezaru.github@proton.me
+# 
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+# 
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+# 
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 """
-bippass - Local python password manager with Qt-GUI based on Artezaru/pyaescbc.
-Copyright (C) 2026 Artezaru, artezaru.github@proton.me
-
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
-
 Editing commands of the shell (see :mod:`bippass.cli.shell`).
 
 Every command acts on the *children* of where you are, like ``ls``:
@@ -33,8 +32,10 @@ names. ``remove`` asks for confirmation (``-f`` to skip it).
 In an item, ``addto``, ``edit`` and ``removefrom`` change the values of
 a field (predefined or custom): ``<field> [number]``, the field name
 (spaces allowed, no quotes needed), then the value number shown by
-``show``. Clear values come last, after ``--values`` (several,
-separated by ``;``) or ``--value`` (one, taken as typed).
+``show``. Values are asked one by one (``-c <n>`` for several): clear
+values with echo, secret values without. Clear values can also be
+given on the command line, last, after ``-v`` (``addto``: several,
+separated by ``;``; ``edit``: one, taken as typed).
 
 Changes are only kept in memory until ``save``: the shell marks the
 prompt with ``*`` and refuses to close or quit without ``--discard``
@@ -42,7 +43,7 @@ while changes are unsaved.
 
 Secret values (passwords, TOTP secrets, encrypted custom fields) are
 never typed on the command line: they are asked without echo, or, for
-passwords and secret custom fields, generated with ``--generate``.
+passwords and secret custom fields, generated with ``-g [length]``.
 The help of every command is in :mod:`bippass.cli.help_texts`.
 """
 
@@ -62,20 +63,27 @@ from .common import CommandError, ShellContract, ask_secret, erase_on_error, spl
 from .references import PREDEFINED, resolve_custom_ref, resolve_field, split_number
 
 
-#: Default length of a generated password (see ``--generate``).
+#: Default length of a generated password (see ``-g``).
 GENERATED_LENGTH = 20
 
 _NO_SECRET_ON_COMMAND_LINE = (
     "Secret values are never typed on the command line: they are asked without "
-    "echo (use --count n for several), or generated with --generate [length]."
+    "echo (-c <n> for several), or generated with -g [length]."
 )
-_SECRET_OPTIONS_ONLY = "--count and --generate are for secret fields only."
+_GENERATE_ONLY = "-g (generate) is for passwords and secret custom fields only."
+_VALUES_OR_COUNT = "Give the values with -v, or ask them with -c, not both."
+
+#: Spellings of the options: short ones are documented, long ones still work.
+VALUES_OPTIONS = ("-v", "--values")
+VALUE_OPTIONS = ("-v", "--value")
+COUNT_OPTIONS = ("-c", "--count")
+GENERATE_OPTIONS = ("-g", "--generate")
 
 #: Options of "add" giving the kind of a new custom field.
 KIND_OPTIONS = {"-k": "k", "--kind": "k"}
 _NO_TOTP_ON_COMMAND_LINE = (
     "TOTP secrets are never typed on the command line: run the command without "
-    "--values/--value, and paste the secret when asked (without echo)."
+    "-v, and paste the secret when asked (without echo)."
 )
 _NO_TOTP_GENERATE = (
     "A TOTP secret cannot be generated: it is given by the website (often as a QR "
@@ -104,17 +112,18 @@ def _check_totp_secret(secret: bytearray) -> None:
                            "JBSWY3DPEHPK3PXP): nothing changed.") from None
 
 
-def _split_option(arg: str, option: str) -> tuple[str, str | None]:
+def _split_option(arg: str, options: tuple[str, ...]) -> tuple[str, str | None]:
     """
-    Split a command line at ``option``, which takes the rest of the line.
+    Split a command line at an option which takes the rest of the line.
 
     Parameters
     ----------
     arg : str
         Raw arguments of the command.
 
-    option : str
-        ``"--values"`` or ``"--value"``.
+    options : tuple of str
+        Spellings of the option (:data:`VALUES_OPTIONS`,
+        :data:`VALUE_OPTIONS`); the first one found is used.
 
     Returns
     -------
@@ -124,7 +133,8 @@ def _split_option(arg: str, option: str) -> tuple[str, str | None]:
         parsing, so that any character can be stored). ``None`` if the
         option is absent.
     """
-    match = re.search(rf"(?:^|\s){re.escape(option)}(?:\s|$)", arg)
+    spellings = "|".join(re.escape(o) for o in options)
+    match = re.search(rf"(?:^|\s)(?:{spellings})(?:\s|$)", arg)
     if match is None:
         return arg, None
     return arg[:match.start()], arg[match.end():]
@@ -132,18 +142,18 @@ def _split_option(arg: str, option: str) -> tuple[str, str | None]:
 
 def _split_values(arg: str) -> tuple[str, list[str] | None]:
     r"""
-    Split a command line at ``--values``, and its values on ``;``.
+    Split a command line at ``-v`` (or ``--values``), and its values on ``;``.
 
     Returns
     -------
     tuple of (str, list of str or None)
-        What comes before ``--values``, and the values: stripped, empty
-        ones dropped. ``None`` if there is no ``--values``.
+        What comes before ``-v``, and the values: stripped, empty ones
+        dropped. ``None`` if there is no ``-v``.
 
     Raises
     ------
     CommandError
-        If ``--values`` is followed by no value.
+        If ``-v`` is followed by no value.
 
     Notes
     -----
@@ -151,22 +161,22 @@ def _split_values(arg: str) -> tuple[str, list[str] | None]:
 
     Examples
     --------
-    >>> _split_values('clear Backup codes --values 1111; 2222 ; 3\\;3')
-    ('clear Backup codes', ['1111', '2222', '3;3'])
+    >>> _split_values('Backup codes -v 1111; 2222 ; 3\\;3')
+    ('Backup codes', ['1111', '2222', '3;3'])
     """
-    head, tail = _split_option(arg, "--values")
+    head, tail = _split_option(arg, VALUES_OPTIONS)
     if tail is None:
         return head, None
     values = [v.replace("\\;", ";").strip() for v in re.split(r"(?<!\\);", tail)]
     values = [v for v in values if v]
     if not values:
-        raise CommandError("--values needs at least one value (separate them with ';').")
+        raise CommandError("-v needs at least one value (separate them with ';').")
     return head, values
 
 
 def _secret_options(tokens: list[str]) -> tuple[list[str], int | None, int | None]:
     """
-    Extract ``--count <n>`` and ``--generate [length]`` from tokens.
+    Extract ``-c <n>`` (``--count``) and ``-g [length]`` (``--generate``) from tokens.
 
     Returns
     -------
@@ -184,15 +194,15 @@ def _secret_options(tokens: list[str]) -> tuple[list[str], int | None, int | Non
     i = 0
     while i < len(tokens):
         token = tokens[i]
-        if token == "--count":
+        if token in COUNT_OPTIONS:
             if i + 1 >= len(tokens) or not tokens[i + 1].isdigit() or int(tokens[i + 1]) < 1:
-                raise CommandError("--count needs a positive number.")
+                raise CommandError("-c needs a positive number.")
             count, i = int(tokens[i + 1]), i + 2
-        elif token == "--generate":
-            # A number right after --generate is its length, never a value number.
+        elif token in GENERATE_OPTIONS:
+            # A number right after -g is its length, never a value number.
             if i + 1 < len(tokens) and tokens[i + 1].isdigit():
                 if int(tokens[i + 1]) < 1:
-                    raise CommandError("--generate needs a positive length.")
+                    raise CommandError("-g needs a positive length.")
                 generate, i = int(tokens[i + 1]), i + 2
             else:
                 generate, i = GENERATED_LENGTH, i + 1
@@ -371,17 +381,37 @@ class EditingCommands(ShellContract):
             self._print(f"Generated {count} {what}(s) of {generate} characters.", "ok")
         return values
 
+    def _new_clear_values(self, count: int | None, what: str) -> list[str]:
+        """
+        Ask ``count`` (default 1) new clear values, with echo: they are not
+        secret, so what is typed stays visible.
+
+        Raises
+        ------
+        CommandError
+            If a value is empty (nothing is changed).
+        """
+        count = count or 1
+        values = []
+        for n in range(count):
+            label = what if count == 1 else f"{what} {n + 1}/{count}"
+            value = self._ask_line(f"New {label}: ").strip()
+            if not value:
+                raise CommandError("Empty value: nothing changed.")
+            values.append(value)
+        return values
+
     def _add_custom(self, arg: str) -> None:
         """``add -k <clear | secret> <name> ...`` in an item: create a custom field."""
         item = self._current_item()
-        usage = "Usage: add -k <clear | secret> <name> [--values v1; v2...]"
+        usage = "Usage: add -k <clear | secret> <name> [-v v1; v2... | -c <n>] [-g [length]]"
         head, values = _split_values(arg)
         tokens = self._args(head)
         if len(tokens) < 2 or tokens[0] not in KIND_OPTIONS or tokens[1] not in ("clear", "secret"):
             name = " ".join(t for t in tokens if t not in KIND_OPTIONS)
             if name.casefold() in (*PREDEFINED, *PREDEFINED.values()):
                 raise CommandError(f'{name!r} is a predefined field: use '
-                                   f'"addto {name} --values ...".')
+                                   f'"addto {name}".')
             raise CommandError(usage)
         kind = tokens[1]
         tokens, count, generate = _secret_options(tokens[2:])
@@ -390,8 +420,12 @@ class EditingCommands(ShellContract):
             raise CommandError(f"Usage: add -k {kind} <name> ...")
 
         if kind == "clear":
-            if count is not None or generate is not None:
-                raise CommandError(_SECRET_OPTIONS_ONLY)
+            if generate is not None:
+                raise CommandError(_GENERATE_ONLY)
+            if values is not None and count is not None:
+                raise CommandError(_VALUES_OR_COUNT)
+            if count is not None:
+                values = self._new_clear_values(count, name)
             custom_id = item.add_custom(name, FieldKind.CLEAR, values or [])
         else:
             if values is not None:
@@ -410,14 +444,16 @@ class EditingCommands(ShellContract):
         head, values = _split_values(arg)
         tokens, count, generate = _secret_options(self._args(head))
         if not tokens:
-            raise CommandError("Usage: addto <field> [--values v1; v2...]")
+            raise CommandError("Usage: addto <field> [-v v1; v2... | -c <n>] [-g [length]]")
         field = resolve_field(item, " ".join(tokens))
 
         if not field.encrypted:
-            if count is not None or generate is not None:
-                raise CommandError(_SECRET_OPTIONS_ONLY)
-            if values is None:
-                raise CommandError(f"Usage: addto {' '.join(tokens)} --values v1; v2...")
+            if generate is not None:
+                raise CommandError(_GENERATE_ONLY)
+            if values is not None and count is not None:
+                raise CommandError(_VALUES_OR_COUNT)
+            if values is None:                  # same as -c 1
+                values = self._new_clear_values(count, field.label)
             field.set(field.get() + values)
             added = len(values)
         else:
@@ -436,20 +472,23 @@ class EditingCommands(ShellContract):
     def do_edit(self, arg: str) -> None:
         """``edit``: see :data:`bippass.cli.help_texts.COMMANDS`."""
         item = self._current_item()
-        head, value = _split_option(arg, "--value")
+        head, value = _split_option(arg, VALUE_OPTIONS)
         tokens, count, generate = _secret_options(self._args(head))
         name, number = split_number(tokens)
         if not name or count is not None:
-            raise CommandError("Usage: edit <field> [number] [--value <new value> | --generate [length]]")
+            raise CommandError("Usage: edit <field> [number] [-v <new value> | -g [length]]")
         field = resolve_field(item, name)
         index = field.index(number)
 
         if not field.encrypted:
             if generate is not None:
-                raise CommandError(_SECRET_OPTIONS_ONLY)
-            if value is None or not value.strip():
-                raise CommandError(f"Usage: edit {field.label} [number] --value <new value>")
+                raise CommandError(_GENERATE_ONLY)
             values = field.get()
+            if value is None:                   # asked, with echo
+                value = self._ask_line(f"New {field.label} [{index + 1}] "
+                                       f"(now: {values[index]}): ")
+            if not value.strip():
+                raise CommandError("Empty value: nothing changed.")
             values[index] = value.strip()
             field.set(values)
         else:

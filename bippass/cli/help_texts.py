@@ -1,20 +1,20 @@
+# bippass - Local python password manager with Qt-GUI based on Artezaru/pyaescbc.
+# Copyright (C) 2026 Artezaru, artezaru.github@proton.me
+# 
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+# 
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+# 
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 """
-bippass - Local python password manager with Qt-GUI based on Artezaru/pyaescbc.
-Copyright (C) 2026 Artezaru, artezaru.github@proton.me
-
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
 Help texts of the shell commands (see :mod:`bippass.cli.shell`).
 
 Every command is described once, in :data:`COMMANDS`: its usage line,
@@ -231,22 +231,24 @@ COMMANDS: dict[str, CommandHelp] = {
     ),
     # ---------------- Editing
     "add": CommandHelp(
-        "Editing", "add [-k <clear | secret>] <name> [--values <v1>; <v2>...] [--count <n>] [--generate [length]]",
+        "Editing", "add [-k <clear | secret>] <name> [-v <v1>; <v2>... | -c <n>] [-g [length]]",
         "Add a vault (at the root), an item (in a vault), or a custom field (in an item).",
         args=(
             ("name", "name of the new vault, item or field, as typed: \"add a/b\" adds \"a/b\""),
             ("-k", "also --kind, in an item: clear (values stored in clear) or secret (encrypted)"),
-            ("--values", "clear fields only: initial values, separated by ';' (write \\; for a ';')"),
-            ("--count <n>", "secret fields only: how many values to ask (default: 1)"),
-            ("--generate [length]", "secret fields only: generate the values (default: 20 characters)"),
+            ("-v", "also --values, clear fields only, last (takes the rest of the line): initial values, separated by ';' (write \\; for a ';')"),
+            ("-c <n>", "also --count: how many values to ask (clear: with echo; secret: without)"),
+            ("-g [length]", "also --generate, secret fields only: generate the values (default: 20 characters)"),
         ),
         notes="A vault name must be new; items and custom fields may share a name. You stay\n"
-              "where you are. Secret values are asked without echo, twice.\n"
+              "where you are. A clear field starts empty unless -v or -c is given; a secret\n"
+              "field asks one value (without echo, twice) unless -c or -g is given.\n"
               'Changes are kept in memory until "save"; the prompt shows * meanwhile.\n'
               "Examples: add Perso\n"
               "          add GitHub\n"
-              "          add -k clear Backup codes --values 1111; 2222; 3333\n"
-              "          add -k secret Recovery keys --count 3 --generate 32",
+              "          add -k clear Backup codes -v 1111; 2222; 3333\n"
+              "          add -k clear Questions -c 2\n"
+              "          add -k secret Recovery keys -c 3 -g 32",
     ),
     "rename": CommandHelp(
         "Editing", "rename <number> <new name>",
@@ -283,37 +285,41 @@ COMMANDS: dict[str, CommandHelp] = {
               'To remove one value of a field, use "removefrom".',
     ),
     "addto": CommandHelp(
-        "Editing", "addto <field> [--values <v1>; <v2>...] [--count <n>] [--generate [length]]",
+        "Editing", "addto <field> [-v <v1>; <v2>... | -c <n>] [-g [length]]",
         "Add values to an existing field of the current item.",
         args=(
             ("field", "login, website, email, phone, password, totp, or a custom field (c1, c2... or name)"),
-            ("--values", "clear fields only: values to add, separated by ';' (write \\; for a ';')"),
-            ("--count <n>", "secret fields only: how many values to ask (default: 1)"),
-            ("--generate [length]", "secret fields only: generate the values (default: 20 characters)"),
+            ("-v", "also --values, clear fields only, last (takes the rest of the line): values to add, separated by ';' (write \\; for a ';')"),
+            ("-c <n>", "also --count: how many values to ask (default: 1)"),
+            ("-g [length]", "also --generate, password and secret custom fields only: generate the values"),
         ),
-        notes="Secret values (password, totp, secret custom fields) are asked without echo, twice\n"
-              "(once for totp), never typed on the command line. A totp secret is the Base32 text\n"
-              "given by the website (e.g. JBSWY3DPEHPK3PXP): it is checked, and cannot be generated.\n"
-              "Examples: addto website --values https://a.example.com; https://b.example.com\n"
-              "          addto password --generate\n"
-              "          addto totp\n"
-              "          addto c3 --values another value",
+        notes="Without -v nor -g, values are asked one by one (as with -c 1): clear values with\n"
+              "echo, so that you see what you type; secret values (password, totp, secret custom\n"
+              "fields) without echo, twice (once for totp), never typed on the command line.\n"
+              "A totp secret is the Base32 text given by the website (e.g. JBSWY3DPEHPK3PXP): it\n"
+              "is checked, and cannot be generated.\n"
+              "Examples: addto login\n"
+              "          addto website -v https://a.example.com; https://b.example.com\n"
+              "          addto email -c 2\n"
+              "          addto password -g\n"
+              "          addto totp",
     ),
     "edit": CommandHelp(
-        "Editing", "edit <field> [number] [--value <new value>] [--generate [length]]",
+        "Editing", "edit <field> [number] [-v <new value> | -g [length]]",
         "Replace one value of a field of the current item.",
         args=(
             ("field", "login, website, email, phone, password, totp, or a custom field (c1, c2... or name)"),
             ("number", 'which value, as numbered by "show" (needed if the field has several)'),
-            ("--value", "clear fields only: the new value, everything up to the end of the line"),
-            ("--generate [length]", "secret fields only: generate the new value (default: 20 characters)"),
+            ("-v", "also --value, clear fields only: the new value, everything up to the end of the line"),
+            ("-g [length]", "also --generate, password and secret custom fields only: generate it"),
         ),
-        notes="A secret value is asked without echo, unless --generate is given (not for totp,\n"
-              "whose secret is given by the website, and checked).\n"
-              "Examples: edit login --value bob2\n"
-              "          edit website 2 --value https://new.example.com\n"
+        notes="Without -v nor -g, the new value is asked: with echo for a clear field (the\n"
+              "current value is shown), without echo for a secret one. A totp secret cannot be\n"
+              "generated: it is given by the website, and checked.\n"
+              "Examples: edit login\n"
+              "          edit website 2 -v https://new.example.com\n"
               "          edit password\n"
-              "          edit c3 2 --generate 32",
+              "          edit c3 2 -g 32",
     ),
     "removefrom": CommandHelp(
         "Editing", "removefrom <field> [number]",

@@ -1,40 +1,40 @@
+# bippass - Local python password manager with Qt-GUI based on Artezaru/pyaescbc.
+# Copyright (C) 2026 Artezaru, artezaru.github@proton.me
+# 
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+# 
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+# 
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 """
-bippass - Local python password manager with Qt-GUI based on Artezaru/pyaescbc.
-Copyright (C) 2026 Artezaru, artezaru.github@proton.me
+Last-resort handling of unexpected errors.
 
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
+Since PyQt 5.5, a Python exception escaping a slot calls `qFatal`: the
+application stops at once, unsaved changes lost. `install_excepthook`
+replaces `sys.excepthook` (PyQt then calls it instead of aborting) by a
+handler that:
 
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+- appends the traceback to `LOG_PATH` (and prints it on stderr);
+- shows the error, with the traceback as details;
+- offers to save the open profile if it has unsaved changes, to go on
+  (the application may be unstable), or to quit.
 
-You should have received a copy of the GNU General Public License
-along with this program.  If not, see <https://www.gnu.org/licenses/>.
+Exceptions of other threads are logged only (no dialog outside the GUI
+thread): the workers of `tasks` and `save_worker` already hand theirs
+to the GUI thread.
+
+The log holds tracebacks only: file names, line numbers, code lines and
+exception messages, never local variables. The messages of bippass
+itself never contain a password or a secret.
 """
-
-# Last-resort handling of unexpected errors.
-#
-# Since PyQt 5.5, a Python exception escaping a slot calls `qFatal`: the
-# application stops at once, unsaved changes lost. `install_excepthook`
-# replaces `sys.excepthook` (PyQt then calls it instead of aborting) by a
-# handler that:
-#
-# - appends the traceback to `LOG_PATH` (and prints it on stderr);
-# - shows the error, with the traceback as details;
-# - offers to save the open profile if it has unsaved changes, to go on
-#   (the application may be unstable), or to quit.
-#
-# Exceptions of other threads are logged only (no dialog outside the GUI
-# thread): the workers of `tasks` and `save_worker` already hand theirs
-# to the GUI thread.
-#
-# The log holds tracebacks only: file names, line numbers, code lines and
-# exception messages, never local variables. The messages of bippass
-# itself never contain a password or a secret.
 
 from __future__ import annotations
 
