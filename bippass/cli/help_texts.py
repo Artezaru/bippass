@@ -1,20 +1,20 @@
+# bippass - Local python password manager with Qt-GUI based on Artezaru/pyaescbc.
+# Copyright (C) 2026 Artezaru, artezaru.github@proton.me
+# 
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+# 
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+# 
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 """
-bippass - Local python password manager with Qt-GUI based on Artezaru/pyaescbc.
-Copyright (C) 2026 Artezaru, artezaru.github@proton.me
-
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with this program.  If not, see <https://www.gnu.org/licenses/>.
-
 Help texts of the shell commands (see :mod:`bippass.cli.shell`).
 
 Every command is described once, in :data:`COMMANDS`: its usage line,
@@ -68,14 +68,14 @@ class CommandHelp:
 
 #: Help of every command, in overview order.
 COMMANDS: dict[str, CommandHelp] = {
-    # ---------------- Profile
+    # ---------------- Profiles
     "profiles": CommandHelp(
-        "Profile", "profiles",
+        "Profiles", "profiles",
         "List the profiles found in the default profile directory.",
         notes='Their numbers can be given to "load".',
     ),
     "create": CommandHelp(
-        "Profile", "create [path] [--discard]",
+        "Profiles", "create [path] [--discard]",
         "Create a new profile, saved at once, and open it.",
         args=(
             ("path", "file to create (default: a new file in the profile folder, listed by \"profiles\")"),
@@ -86,47 +86,53 @@ COMMANDS: dict[str, CommandHelp] = {
               "password (protects the secrets), each typed twice without echo.",
     ),
     "load": CommandHelp(
-        "Profile", "load <path | number> [--discard]",
-        "Read a profile file, without unlocking it.",
+        "Profiles", "load [-i | -n | -p] <number | label | path> [--discard]",
+        "Read a profile, without unlocking it.",
         args=(
-            ("path", "profile file to read (~ is expanded; quote it if it has spaces)"),
-            ("number", 'number of a profile listed by "profiles"'),
+            ("-i", 'also --index: the profile with this number, as listed by "profiles"'),
+            ("-n", 'also --name: the profile with this label, as listed by "profiles"'),
+            ("-p", "also --path: this profile file (~ is expanded, spaces need no quotes)"),
             ("--discard", "lose the unsaved changes of the profile currently loaded"),
         ),
-        notes="Closes the profile currently loaded, if any.",
+        notes="Without option: the number (-i) if there is a profile with it, otherwise the\n"
+              "file (-p); never a label (use -n). Closes the profile currently loaded, if any.\n"
+              "Examples: load 2\n"
+              "          load -n Alice\n"
+              "          load -p ~/backup/alice.bippass",
     ),
+    # ---------------- In a profile
     "unlock": CommandHelp(
-        "Profile", "unlock",
+        "In a profile", "unlock",
         "Unlock the profile with the primary password.",
         notes="Vaults, items and clear fields become readable; secrets stay encrypted.\n"
               "The password is typed without echo, never given as an argument.",
     ),
     "decrypt": CommandHelp(
-        "Profile", "decrypt",
+        "In a profile", "decrypt",
         "Get the data key with the secondary password, to show secrets on demand.",
         notes="Decrypts no secret by itself: each one is decrypted when asked for\n"
               '("reveal", "totp"), then erased. The password is typed without echo.',
     ),
-    "info": CommandHelp(
-        "Profile", "info",
-        "Show the loaded profile: file, label, state, metadata and preferences.",
-    ),
-    "save": CommandHelp(
-        "Profile", "save [path]",
-        "Save the profile (requires \"unlock\").",
-        args=(
-            ("path", "destination file (default: the file it was loaded from)"),
-        ),
-    ),
     "encrypt": CommandHelp(
-        "Profile", "encrypt",
+        "In a profile", "encrypt",
         "Forget the data key: secrets can no longer be shown, until \"decrypt\".",
         notes="Counterpart of \"decrypt\". Vaults, items and clear fields stay readable.\n"
               "Nothing needs re-encrypting: secrets are never kept in clear. The screen and its\n"
               "scrollback are cleared, so that revealed secrets cannot be scrolled back to.",
     ),
+    "info": CommandHelp(
+        "In a profile", "info",
+        "Show the loaded profile: file, label, state, metadata and preferences.",
+    ),
+    "save": CommandHelp(
+        "In a profile", "save [path]",
+        "Save the profile (requires \"unlock\").",
+        args=(
+            ("path", "destination file (default: the file it was loaded from)"),
+        ),
+    ),
     "lock": CommandHelp(
-        "Profile", "lock",
+        "In a profile", "lock",
         "Save the profile, close it, and clear the screen.",
         notes="Both keys are erased from memory. Unsaved changes are saved first, to the file\n"
               "the profile was loaded from; if that fails, the profile stays open. The screen\n"
@@ -134,8 +140,15 @@ COMMANDS: dict[str, CommandHelp] = {
               "The same happens on its own after the auto-lock delay of the profile (see\n"
               "\"info\") without any command typed.",
     ),
+    "close": CommandHelp(
+        "In a profile", "close [--discard]",
+        "Close the profile: both keys are erased from memory.",
+        args=(
+            ("--discard", "close even if there are unsaved changes (they are lost)"),
+        ),
+    ),
     "passwd": CommandHelp(
-        "Profile", "passwd <primary | secondary>",
+        "In a profile", "passwd <primary | secondary>",
         "Change the primary or the secondary password, then save at once.",
         args=(
             ("primary", "the password that opens the profile"),
@@ -145,32 +158,47 @@ COMMANDS: dict[str, CommandHelp] = {
               "password needs the secrets: if they are encrypted, the current secondary\n"
               "password decrypts them first.",
     ),
-    "close": CommandHelp(
-        "Profile", "close [--discard]",
-        "Close the profile: both keys are erased from memory.",
+    "export": CommandHelp(
+        "In a profile", "export <path> [--force]",
+        "Export items to a new, standalone file, with its own two passwords.",
         args=(
-            ("--discard", "close even if there are unsaved changes (they are lost)"),
+            ("path", "file to create"),
+            ("--force", "replace the file if it exists"),
         ),
+        notes="Exports where you are: the current item, every item of the current vault, or\n"
+              'every item of the profile at the root. Needs "decrypt". The two passwords of\n'
+              'the new file are asked twice; "import" reads it back.',
+    ),
+    "import": CommandHelp(
+        "In a profile", "import <path>",
+        "Import every item of a file made by \"export\".",
+        args=(
+            ("path", "file to import"),
+        ),
+        notes="In a vault, items go into it; at the root, into a new vault \"imported items\".\n"
+              'Asks the two passwords of the file. Needs "decrypt"; then "save" to keep them.',
     ),
     # ---------------- Navigation
     "ls": CommandHelp(
         "Navigation", "ls",
-        "List the current location.",
-        notes='At the root, same as "vaults"; in a vault, same as "items"; in an item, same\n'
-              'as "show".',
+        "List what is here: same as \"vaults\" at the root, \"items\" in a vault, \"show\" in an item.",
     ),
     "cd": CommandHelp(
-        "Navigation", "cd <vault | item | .. | />",
-        "Move to a vault, an item, or back.",
+        "Navigation", "cd [-i | -p | -n | -u] <numbers | path | name | uuid>",
+        "Move to a vault or an item, by number, path, name or UUID.",
         args=(
-            ("vault", "at the root: a vault, by number, name or UUID (prefix)"),
-            ("item", "in a vault: an item, by number, name or UUID (prefix)"),
-            ("..", "go up one level"),
-            ("/", 'go back to the root (same as "home")'),
+            ("-i", "also --index: numbers, as listed by \"ls\": cd -i 2, cd -i 2/5, cd -i ../3"),
+            ("-p", "also --path: names: cd -p Perso, cd -p Perso/GitHub, cd -p ../Pro"),
+            ("-n", "also --name: one name, taken as typed, / included: cd -n a/b enters \"a/b\""),
+            ("-u", "also --uuid: a vault or item anywhere, by its UUID (8 first characters or more)"),
         ),
-        notes="Numbers follow the listing order (by name). A UUID prefix needs at least 4\n"
-              "characters. Names ignore case and accents (cd securite finds Sécurité); names\n"
-              "with spaces may be typed as is (cd My vault) or quoted.",
+        notes="Without option: by numbers (-i), then by names (-p) if not found; a path is read\n"
+              "entirely one way or the other (cd 1/Perso never means vault #1, then Perso).\n"
+              "Use -n for a name holding / or made of digits.\n"
+              "Paths (-i, -p) start from where you are, or from the root if they start with /;\n"
+              '"." stays, ".." goes up ("cd .." goes back, "cd /" to the root).\n'
+              "Names ignore case and accents (cd securite finds Sécurité); no quotes needed.\n"
+              "Tab completes paths (default and -p) and names (-n).",
     ),
     "home": CommandHelp(
         "Navigation", "home",
@@ -196,100 +224,115 @@ COMMANDS: dict[str, CommandHelp] = {
     "show": CommandHelp(
         "Navigation", "show",
         "In an item, show every field, secrets masked.",
-        notes='Every value is numbered ([1], [2]...): give that number to "reveal", "copy",\n'
-              '"editfield" or "removefield". Custom fields are listed with a reference\n'
-              "(c1, c2...), accepted by the same commands.",
+        notes="A field with several values numbers them: give that number to \"reveal\",\n"
+              '"copy", "web", "email", "edit" or "removefrom". Custom fields are listed with\n'
+              "a reference (c1, c2...), accepted by the same commands and by \"rename\" and\n"
+              '"remove".',
     ),
     # ---------------- Editing
     "add": CommandHelp(
-        "Editing", "add <name>",
-        "At the root, add a vault; in a vault, add an item and enter it.",
-        args=(("name", "name of the new vault or item (spaces allowed)"),),
-        notes='Changes are kept in memory until "save"; the prompt shows * meanwhile.',
+        "Editing", "add [-k <clear | secret>] <name> [-v <v1>; <v2>... | -c <n>] [-g [length]]",
+        "Add a vault (at the root), an item (in a vault), or a custom field (in an item).",
+        args=(
+            ("name", "name of the new vault, item or field, as typed: \"add a/b\" adds \"a/b\""),
+            ("-k", "also --kind, in an item: clear (values stored in clear) or secret (encrypted)"),
+            ("-v", "also --values, clear fields only, last (takes the rest of the line): initial values, separated by ';' (write \\; for a ';')"),
+            ("-c <n>", "also --count: how many values to ask (clear: with echo; secret: without)"),
+            ("-g [length]", "also --generate, secret fields only: generate the values (default: 20 characters)"),
+        ),
+        notes="A vault name must be new; items and custom fields may share a name. You stay\n"
+              "where you are. A clear field starts empty unless -v or -c is given; a secret\n"
+              "field asks one value (without echo, twice) unless -c or -g is given.\n"
+              'Changes are kept in memory until "save"; the prompt shows * meanwhile.\n'
+              "Examples: add Perso\n"
+              "          add GitHub\n"
+              "          add -k clear Backup codes -v 1111; 2222; 3333\n"
+              "          add -k clear Questions -c 2\n"
+              "          add -k secret Recovery keys -c 3 -g 32",
     ),
     "rename": CommandHelp(
-        "Editing", "rename <new name>",
-        "Rename the current item, or the current vault.",
-        args=(("new name", "the new name (spaces allowed)"),),
-        notes="Acts where you are: in an item, the item; in a vault, the vault.",
+        "Editing", "rename <number> <new name>",
+        "Rename a vault (at the root), an item (in a vault), or a custom field (in an item).",
+        args=(
+            ("number", 'number listed by "ls"; in an item, the reference of a custom field (c1, c2...)'),
+            ("new name", "the new name, as typed (spaces allowed, no quotes needed)"),
+        ),
+        notes="Examples: rename 3 Personal\n"
+              "          rename c1 Recovery codes",
     ),
     "move": CommandHelp(
-        "Editing", "move <vault>",
-        "Move the current item to another vault.",
+        "Editing", "move [-p] <item> <vault>",
+        "Move an item to another vault.",
         args=(
-            ("vault", "destination vault, by number, name or UUID (prefix)"),
+            ("item", "in a vault: the item; at the root: <vault>/<item>"),
+            ("vault", "destination vault"),
+            ("-p", "also --path: names instead of numbers (quote names with spaces)"),
         ),
-        notes="Run it from inside the item. You follow the item into its new vault.",
+        notes="Numbers by default, names with -p, never a mix. You stay where you are.\n"
+              "Examples: move 3 2              (in a vault: item #3 to vault #2)\n"
+              "          move 1/3 2            (at the root)\n"
+              "          move -p GitHub Pro\n"
+              '          move -p "My vault/GitHub" Pro',
     ),
     "remove": CommandHelp(
-        "Editing", "remove [vault | item] [--force]",
-        "Remove a vault (at the root), an item (in a vault), or the current item.",
+        "Editing", "remove <number> [-f]",
+        "Remove a vault (at the root), an item (in a vault), or a custom field (in an item).",
         args=(
-            ("vault", "at the root: the vault to remove"),
-            ("item", "in a vault: the item to remove"),
-            ("--force", "remove a vault even if it still holds items (they are removed too)"),
+            ("number", 'number listed by "ls"; in an item, the reference of a custom field (c1, c2...)'),
+            ("-f", "also --force: do not ask for confirmation"),
         ),
-        notes='In an item, "remove" without argument removes that item and goes back to its vault.',
+        notes="Asks for confirmation, showing the name. A vault is removed with its items.\n"
+              'To remove one value of a field, use "removefrom".',
     ),
-    "addfield": CommandHelp(
-        "Editing", "addfield <clear | secret> <name> [--values <v1>; <v2>...] [--count <n>] [--generate [length]]",
-        "Create a new custom field in the current item.",
-        args=(
-            ("clear", "a field whose values are stored in clear"),
-            ("secret", "a field whose values are encrypted"),
-            ("name", "name of the field: every word up to --values (spaces allowed, no quotes needed)"),
-            ("--values", "clear fields only: initial values, separated by ';' (write \\; for a ';')"),
-            ("--count <n>", "secret fields only: how many values to ask (default: 1)"),
-            ("--generate [length]", "secret fields only: generate the values (default: 20 characters)"),
-        ),
-        notes="Always creates a new field, even if one has the same name: use \"addtofield\" to\n"
-              "add values to an existing one. Secret values are asked without echo, twice.\n"
-              "Examples: addfield clear Backup codes --values 1111; 2222; 3333\n"
-              "          addfield secret Card PIN\n"
-              "          addfield secret Recovery keys --count 3 --generate 32",
-    ),
-    "addtofield": CommandHelp(
-        "Editing", "addtofield <field> [--values <v1>; <v2>...] [--count <n>] [--generate [length]]",
+    "addto": CommandHelp(
+        "Editing", "addto <field> [-v <v1>; <v2>... | -c <n>] [-g [length]]",
         "Add values to an existing field of the current item.",
         args=(
             ("field", "login, website, email, phone, password, totp, or a custom field (c1, c2... or name)"),
-            ("--values", "clear fields only: values to add, separated by ';' (write \\; for a ';')"),
-            ("--count <n>", "secret fields only: how many values to ask (default: 1)"),
-            ("--generate [length]", "secret fields only: generate the values (default: 20 characters)"),
+            ("-v", "also --values, clear fields only, last (takes the rest of the line): values to add, separated by ';' (write \\; for a ';')"),
+            ("-c <n>", "also --count: how many values to ask (default: 1)"),
+            ("-g [length]", "also --generate, password and secret custom fields only: generate the values"),
         ),
-        notes="Secret values (password, totp, secret custom fields) are asked without echo, twice\n"
-              "(once for totp), never typed on the command line.\n"
-              "Examples: addtofield website --values https://a.example.com; https://b.example.com\n"
-              "          addtofield password --generate\n"
-              "          addtofield c3 --values another value",
+        notes="Without -v nor -g, values are asked one by one (as with -c 1): clear values with\n"
+              "echo, so that you see what you type; secret values (password, totp, secret custom\n"
+              "fields) without echo, twice (once for totp), never typed on the command line.\n"
+              "A totp secret is the Base32 text given by the website (e.g. JBSWY3DPEHPK3PXP): it\n"
+              "is checked, and cannot be generated.\n"
+              "Examples: addto login\n"
+              "          addto website -v https://a.example.com; https://b.example.com\n"
+              "          addto email -c 2\n"
+              "          addto password -g\n"
+              "          addto totp",
     ),
-    "editfield": CommandHelp(
-        "Editing", "editfield <field> [number] [--value <new value>] [--generate [length]]",
+    "edit": CommandHelp(
+        "Editing", "edit <field> [number] [-v <new value> | -g [length]]",
         "Replace one value of a field of the current item.",
         args=(
             ("field", "login, website, email, phone, password, totp, or a custom field (c1, c2... or name)"),
             ("number", 'which value, as numbered by "show" (needed if the field has several)'),
-            ("--value", "clear fields only: the new value, everything up to the end of the line"),
-            ("--generate [length]", "secret fields only: generate the new value (default: 20 characters)"),
+            ("-v", "also --value, clear fields only: the new value, everything up to the end of the line"),
+            ("-g [length]", "also --generate, password and secret custom fields only: generate it"),
         ),
-        notes="A secret value is asked without echo, unless --generate is given.\n"
-              "Examples: editfield login --value bob2\n"
-              "          editfield website 2 --value https://new.example.com\n"
-              "          editfield password\n"
-              "          editfield c3 2 --generate 32",
+        notes="Without -v nor -g, the new value is asked: with echo for a clear field (the\n"
+              "current value is shown), without echo for a secret one. A totp secret cannot be\n"
+              "generated: it is given by the website, and checked.\n"
+              "Examples: edit login\n"
+              "          edit website 2 -v https://new.example.com\n"
+              "          edit password\n"
+              "          edit c3 2 -g 32",
     ),
-    "removefield": CommandHelp(
-        "Editing", "removefield <field> [number]",
-        "Remove one value of a field, or a whole custom field.",
+    "removefrom": CommandHelp(
+        "Editing", "removefrom <field> [number]",
+        "Remove one value of a field of the current item.",
         args=(
             ("field", "login, website, email, phone, password, totp, or a custom field (c1, c2... or name)"),
             ("number", 'which value, as numbered by "show" (needed if the field has several)'),
         ),
-        notes="For a custom field, without number, the whole field is removed.",
+        notes='To remove a whole custom field, use "remove c1" (its reference).',
     ),
-    # ---------------- Secrets
+    # ---------------- Item values
     "reveal": CommandHelp(
-        "Secrets", "reveal <field> [number]",
+        "Item values", "reveal <field> [number]",
         "Print secrets of the current item in clear (requires \"decrypt\").",
         args=(
             ("field", "password, totp, or an encrypted custom field: its reference (c1, c2...) or its name, as shown by \"show\""),
@@ -304,7 +347,7 @@ COMMANDS: dict[str, CommandHelp] = {
               "Mind who can see your screen: the value stays in the terminal scrollback.",
     ),
     "copy": CommandHelp(
-        "Secrets", "copy <field> [number]",
+        "Item values", "copy <field> [number]",
         f"Copy one value of the current item to the clipboard, cleared after {CLEAR_AFTER_S:g} s.",
         args=(
             ("field", "login, website, email, phone, password, totp, or a custom field (c1, c2... or name)"),
@@ -316,16 +359,31 @@ COMMANDS: dict[str, CommandHelp] = {
               "otherwise the system tool (clip, pbcopy, wl-copy, xclip or xsel).",
     ),
     "totp": CommandHelp(
-        "Secrets", "totp [number]",
+        "Item values", "totp [number]",
         "Print the current TOTP codes of the current item (requires \"decrypt\").",
         args=(
             ("number", 'which TOTP secret, as numbered by "show" (default: all of them)'),
         ),
         notes="Also prints the seconds left before each code changes.",
     ),
-    # ---------------- Shell
+    "web": CommandHelp(
+        "Item values", "web [number]",
+        "Open a website of the current item in the web browser.",
+        args=(
+            ("number", 'which website, as numbered by "show" (needed if there are several)'),
+        ),
+        notes="https:// is added if the website has no scheme.",
+    ),
+    "email": CommandHelp(
+        "Item values", "email [number]",
+        "Write to an email address of the current item, with the mail client.",
+        args=(
+            ("number", 'which address, as numbered by "show" (needed if there are several)'),
+        ),
+    ),
+    # ---------------- General
     "generate": CommandHelp(
-        "Secrets", "generate [length] [--no-special] [--show]",
+        "General", "generate [length] [--no-special] [--show]",
         "Generate a random password, copied to the clipboard.",
         args=(
             ("length", "number of characters (default: 20)"),
@@ -334,41 +392,21 @@ COMMANDS: dict[str, CommandHelp] = {
         ),
         notes=f"The clipboard is cleared after {CLEAR_AFTER_S:g} seconds if it still holds it. No profile is needed.",
     ),
-    "export": CommandHelp(
-        "Transfer", "export <path> [--force]",
-        "Export items to a new, standalone file, with its own two passwords.",
-        args=(
-            ("path", "file to create"),
-            ("--force", "replace the file if it exists"),
-        ),
-        notes="Exports where you are: the current item, every item of the current vault, or\n"
-              'every item of the profile at the root. Needs "decrypt". The two passwords of\n'
-              'the new file are asked twice; "import" reads it back.',
-    ),
-    "import": CommandHelp(
-        "Transfer", "import <path>",
-        "Import every item of a file made by \"export\".",
-        args=(
-            ("path", "file to import"),
-        ),
-        notes="In a vault, items go into it; at the root, into a new vault \"imported items\".\n"
-              'Asks the two passwords of the file. Needs "decrypt"; then "save" to keep them.',
-    ),
     "help": CommandHelp(
-        "Shell", "help [command]",
+        "General", "help [command]",
         "List the commands, or describe one.",
         args=(
             ("command", "command to describe in detail"),
         ),
     ),
     "clear": CommandHelp(
-        "Shell", "clear",
+        "General", "clear",
         "Clear the terminal, scrollback included.",
         notes='Also: "cls". Revealed secrets can then no longer be scrolled back to.\n'
               'Does nothing when the output is not a terminal (redirected to a file).',
     ),
     "quit": CommandHelp(
-        "Shell", "quit [--discard]",
+        "General", "quit [--discard]",
         "Close the profile (erasing its keys) and leave.",
         args=(
             ("--discard", "leave even if there are unsaved changes (they are lost)"),

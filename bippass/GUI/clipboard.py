@@ -1,29 +1,29 @@
+# bippass - Local python password manager with Qt-GUI based on Artezaru/pyaescbc.
+# Copyright (C) 2026 Artezaru, artezaru.github@proton.me
+# 
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+# 
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+# 
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 """
-bippass - Local python password manager with Qt-GUI based on Artezaru/pyaescbc.
-Copyright (C) 2026 Artezaru, artezaru.github@proton.me
+Copying secrets to the clipboard, and erasing them from it afterwards.
 
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with this program.  If not, see <https://www.gnu.org/licenses/>.
+A secret (password, TOTP code, encrypted custom value) copied with
+`copy_secret` is erased from the clipboard after `_CLIPBOARD_CLEAR_S`
+seconds, when the profile is encrypted or locked, and when the window closes --
+but only if the clipboard still holds it: anything copied since by the
+user is never touched. Only a hash of the copied value is kept, to
+recognize it, never the value itself.
 """
-
-# Copying secrets to the clipboard, and erasing them from it afterwards.
-#
-# A secret (password, TOTP code, encrypted custom value) copied with
-# `copy_secret` is erased from the clipboard after `_CLIPBOARD_CLEAR_S`
-# seconds, when the profile is encrypted or locked, and when the window closes --
-# but only if the clipboard still holds it: anything copied since by the
-# user is never touched. Only a hash of the copied value is kept, to
-# recognize it, never the value itself.
 
 from __future__ import annotations
 

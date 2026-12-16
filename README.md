@@ -1,8 +1,13 @@
 # bippass
 
-bippass is a local, offline password manager with a PyQt5 desktop interface and a command-line interface, built on top of [Artezaru/pyaescbc](https://github.com/Artezaru/pyaescbc) (AES-CBC encryption with HMAC integrity checking).
+bippass is a local, offline password manager, built on top of [Artezaru/pyaescbc](https://github.com/Artezaru/pyaescbc) (AES-CBC encryption with HMAC integrity checking).
 
 Everything is stored in a single encrypted file per profile on your own machine: nothing is sent to a server, and no internet connection is required.
+
+bippass comes with two interfaces, which open the same profiles:
+
+- a **desktop interface (GUI)**, built with PyQt5: see [Desktop interface](#desktop-interface-gui);
+- a **command-line interface (CLI)**, an interactive shell that only needs Python: see [Command line](#command-line-cli).
 
 ![bippass interface](https://raw.githubusercontent.com/Artezaru/bippass/master/bippass/resources/ui.png)
 
@@ -38,7 +43,7 @@ Nothing is written to disk until you save (the Save button turns orange while th
 
 ## Installing
 
-### Prebuilt executables (recommended)
+### Prebuilt executables (recommended for the GUI)
 
 Download the latest release for your platform from the [Releases page](https://github.com/Artezaru/bippass/releases):
 
@@ -49,40 +54,50 @@ Download the latest release for your platform from the [Releases page](https://g
   ```
   bippass then appears in your applications menu, or can be launched from a terminal with `bippass`.
 
-### From source (developers)
+These executables contain the desktop interface.
 
-Requires Python 3.10 or later.
+### With pip
+
+Requires Python 3.11 or later.
 
 ```bash
 git clone https://github.com/Artezaru/bippass.git
 cd bippass
-pip install .
+pip install ".[all]"
 ```
 
-Run the desktop interface with:
+Only [pyaescbc](https://github.com/Artezaru/pyaescbc) is required: the other dependencies are optional, and can be picked with these extras:
+
+| Extra | Installs | Adds |
+| --- | --- | --- |
+| `gui` | PyQt5 | the desktop interface (`bippass-gui`) |
+| `color` | [rich](https://github.com/Textualize/rich) | colors and tables in the command line |
+| `clipboard` | [pyperclip](https://github.com/asweigart/pyperclip) | copying on every platform from the command line (otherwise `clip`, `pbcopy`, `wl-copy`, `xclip` or `xsel` is used) |
+| `completion` | [pyreadline3](https://github.com/pyreadline3/pyreadline3), on Windows only | Tab completion in the command line on Windows (built in on Linux and macOS) |
+| `all` | all of the above | everything |
+
+For example, `pip install .` installs the command line alone, and `pip install ".[gui,color]"` adds the desktop interface and colors. Keep the quotes: some shells (zsh) interpret the brackets.
+
+## Desktop interface (GUI)
+
+Launch it from the applications menu (prebuilt executables), or with:
 
 ```bash
 bippass-gui
 ```
 
-and the command-line interface with `bippass` (or `python -m bippass`, which doesn't need PyQt5). With [rich](https://github.com/Textualize/rich) installed, the command line is in color; with [pyperclip](https://github.com/asweigart/pyperclip), copying works on every platform.
+Without PyQt5, `bippass-gui` explains how to install it (`pip install "bippass[gui]"`) instead of starting.
 
-## Getting started
+### Getting started
 
 1. On first launch, choose **Create a new profile**. Fill in a username and a label (both optional), choose the primary password, click **Next**, then choose the secondary password. The profile is saved in `~/.bippass/profiles/` and opened.
 2. Create a vault with **+ New vault**, then add items to it with **+ New item**.
 
 Next time, pick your profile from the list (or browse for a profile file stored elsewhere) and enter the primary password: the secondary one is asked when a secret is needed.
 
-In the command line, `create` makes a new profile, `load`, `unlock` and `decrypt` open one, and `help` lists every command.
+The complete user guide is built in: open **⚙ Settings → Help** in the toolbar.
 
-Profiles of the previous version (`*.encrypted`) are no longer listed: convert them first, with **⚙ Settings → Convert a version 2 profile…** on the start screen, or with `python -m bippass.backward.v2_to_v3 <file.encrypted>`. The new profile keeps the same passwords, and the old file is left unchanged.
-
-## Help
-
-The complete user guide is built into bippass: open **⚙ Settings → Help** in the toolbar. It details every button, menu and keyboard shortcut, and is shown in the language of the interface (English, French or Spanish), so it works offline like the rest of the application. In the command line, `help <command>` details each command.
-
-## Keyboard shortcuts
+### Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
@@ -97,6 +112,57 @@ The complete user guide is built into bippass: open **⚙ Settings → Help** in
 | `Ctrl 0` | Reset zoom |
 | `Ctrl+A` | Select every item of the list (to drag them to another vault) |
 | `Enter` / double-click | Open the selected item |
+
+## Command line (CLI)
+
+Start the shell with:
+
+```bash
+bippass                         # or: python -m bippass
+bippass path/to/profile.bippass # loads this profile at start
+```
+
+The shell works like a small file system: the profile is the root, vaults are directories and items are entries. The prompt shows the profile, its state (`locked`, then `unlocked|encrypted`, then `unlocked|decrypted`) and where you are. Passwords are always asked without echo, never typed as command arguments.
+
+A few examples:
+
+```text
+profiles                        # list your profiles
+load 1                          # load profile #1 of the list (or: load -p <file>, load -n <label>)
+unlock                          # ask the primary password
+decrypt                         # ask the secondary password (to see secrets)
+
+ls                              # list what is here (vaults, items, or the fields of an item)
+cd 2                            # go into vault #2
+cd Perso/GitHub                 # go into an item, by path (Tab completes it)
+show                            # show the item, secrets masked
+copy password                   # copy the password (cleared after 30 s)
+totp                            # show the current TOTP code
+web                             # open the website in the browser
+cd ..                           # back to the vault
+
+add Netflix                     # new item in the vault
+cd Netflix
+addto login --values alice@example.com
+addto password --generate 24
+add -k secret PIN               # new secret custom field
+save                            # write the changes to the file
+lock                            # save, close the profile and clear the screen
+quit
+```
+
+Commands act on what is listed where you are: `add`, `rename` and `remove` act on vaults at the root, on items in a vault, and on custom fields in an item. Existing elements are given by number (`rename 3 Personal`, `remove 2`, `remove c1`), and `remove` asks for confirmation.
+
+Type `help` for the list of commands, and `help <command>` for more details on one of them (for example `help cd`).
+
+## Converting a version 2 profile
+
+Profiles of the previous version (`*.encrypted`) are no longer listed: convert them first, with **⚙ Settings → Convert a version 2 profile…** on the start screen of the GUI, or with `python -m bippass.backward.v2_to_v3 <file.encrypted>`. The new profile keeps the same passwords, and the old file is left unchanged.
+
+## Help
+
+- **GUI**: **⚙ Settings → Help** details every button, menu and keyboard shortcut, in the language of the interface (English, French or Spanish), offline like the rest of the application.
+- **CLI**: `help` lists every command, and `help <command>` details one of them.
 
 ## Where your files are
 

@@ -1,38 +1,38 @@
+# bippass - Local python password manager with Qt-GUI based on Artezaru/pyaescbc.
+# Copyright (C) 2026 Artezaru, artezaru.github@proton.me
+# 
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+# 
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+# 
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 """
-bippass - Local python password manager with Qt-GUI based on Artezaru/pyaescbc.
-Copyright (C) 2026 Artezaru, artezaru.github@proton.me
+Run slow operations (key derivations, file I/O) without freezing the interface.
 
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
+Unlocking, decrypting, changing a password, exporting and importing all
+run one or two full PBKDF2 derivations (several seconds by design).
+:func:`run_blocking` runs such an operation in a worker thread while a
+"please wait" veil covers the window: the interface stays painted and
+movable, but every input is ignored, so the manager is never touched by
+two threads at once.
 
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
-
-You should have received a copy of the GNU General Public License
-along with this program.  If not, see <https://www.gnu.org/licenses/>.
+The veil is only a visual cue, so that a few seconds of waiting read as
+"loading" rather than as a frozen application: it measures nothing (its
+progress bar is an endless one, not a progress), and the operation
+would take exactly as long without it. It is painted *before* the
+operation starts (see `run_blocking`), so it is always shown; while the
+derivation runs, the window may still stop repainting (the bar stops
+moving) if the cryptography library keeps Python's GIL meanwhile -- the
+veil then simply stays on screen until the operation is done.
 """
-
-# Run slow operations (key derivations, file I/O) without freezing the interface.
-#
-# Unlocking, decrypting, changing a password, exporting and importing all
-# run one or two full PBKDF2 derivations (several seconds by design).
-# :func:`run_blocking` runs such an operation in a worker thread while a
-# "please wait" veil covers the window: the interface stays painted and
-# movable, but every input is ignored, so the manager is never touched by
-# two threads at once.
-#
-# The veil is only a visual cue, so that a few seconds of waiting read as
-# "loading" rather than as a frozen application: it measures nothing (its
-# progress bar is an endless one, not a progress), and the operation
-# would take exactly as long without it. It is painted *before* the
-# operation starts (see `run_blocking`), so it is always shown; while the
-# derivation runs, the window may still stop repainting (the bar stops
-# moving) if the cryptography library keeps Python's GIL meanwhile -- the
-# veil then simply stays on screen until the operation is done.
 
 from __future__ import annotations
 
